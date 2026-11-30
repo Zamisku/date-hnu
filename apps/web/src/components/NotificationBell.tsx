@@ -1,0 +1,78 @@
+import { BellOutlined } from '@ant-design/icons';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Badge, Button, Empty, Popover, Typography } from 'antd';
+import dayjs from 'dayjs';
+import { useNavigate } from 'react-router-dom';
+import { notificationsApi, type NotificationView } from '../api/notifications';
+
+export function NotificationBell() {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const unread = useQuery({
+    queryKey: ['notifications', 'unread'],
+    queryFn: notificationsApi.unreadCount,
+    refetchInterval: 30_000,
+  });
+  const list = useQuery({
+    queryKey: ['notifications', 'list'],
+    queryFn: () => notificationsApi.list(10),
+    refetchInterval: 30_000,
+  });
+
+  const refresh = () => void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+
+  async function open(n: NotificationView) {
+    if (!n.readAt) await notificationsApi.markRead(n.id).catch(() => undefined);
+    refresh();
+    if (n.link) navigate(n.link);
+  }
+
+  async function markAll() {
+    await notificationsApi.markAllRead();
+    refresh();
+  }
+
+  const items = list.data ?? [];
+
+  return (
+    <Popover
+      trigger="click"
+      placement="bottomRight"
+      content={
+        <div style={{ width: 320 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <Typography.Text strong>通知</Typography.Text>
+            <Button type="link" size="small" onClick={() => void markAll()} disabled={!(unread.data ?? 0)}>
+              全部已读
+            </Button>
+          </div>
+          {items.length === 0 ? (
+            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="没有通知" />
+          ) : (
+            items.map((n) => (
+              <div
+                key={n.id}
+                onClick={() => void open(n)}
+                style={{
+                  padding: '8px 0',
+                  cursor: 'pointer',
+                  borderTop: '1px solid #30363d',
+                  opacity: n.readAt ? 0.55 : 1,
+                }}
+              >
+                <div>{n.title}</div>
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                  {dayjs(n.createdAt).format('MM-DD HH:mm')}
+                </Typography.Text>
+              </div>
+            ))
+          )}
+        </div>
+      }
+    >
+      <Badge count={unread.data ?? 0} size="small">
+        <BellOutlined style={{ fontSize: 18, cursor: 'pointer' }} />
+      </Badge>
+    </Popover>
+  );
+}

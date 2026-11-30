@@ -1,0 +1,24 @@
+{
+  "name": "pm-platform",
+  "version": "0.1.0",
+  "private": true,
+  "description": "项目管理平台（小团队内部使用）",
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n api,web -c blue,green \"npm run dev -w @pm/api\" \"npm run dev -w @pm/web\"",
+    "build": "npm run build -w @pm/api && npm run build -w @pm/web",
+    "lint": "npm run lint -w @pm/api && npm run lint -w @pm/web",
+    "test": "npm test -w @pm/api && npm test -w @pm/web",
+    "test:e2e": "npm run test:e2e -w @pm/api",
+    "db:up": "docker compose up -d",
+    "db:down": "docker compose down",
+    "db:migrate": "npm exec -w @pm/api -- prisma migrate dev",
+    "db:seed": "npm exec -w @pm/api -- prisma db seed",
+    "db:studio": "npm exec -w @pm/api -- prisma studio"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}

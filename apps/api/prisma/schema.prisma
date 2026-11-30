@@ -1,0 +1,431 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserStatus {
+  active
+  disabled
+}
+
+/// 部门 / 小组，parentId 自关联支持嵌套
+model Department {
+  id        String       @id @default(uuid())
+  name      String       @unique
+  parentId  String?      @map("parent_id")
+  parent    Department?  @relation("DeptTree", fields: [parentId], references: [id])
+  children  Department[] @relation("DeptTree")
+  users     User[]
+  createdAt DateTime     @default(now()) @map("created_at")
+
+  @@map("departments")
+}
+
+model User {
+  id           String     @id @default(uuid())
+  username     String     @unique
+  email        String     @unique
+  studentNo    String?    @unique @map("student_no")
+  phone        String     @default("")
+  office       String     @default("")
+  advisor      String     @default("")
+  researchInterest String @default("") @map("research_interest")
+  passwordHash String     @map("password_hash")
+  status       UserStatus @default(active)
+  departmentId String?    @map("department_id")
+  department   Department? @relation(fields: [departmentId], references: [id])
+  roles        UserRole[]
+  refreshTokens RefreshToken[]
+  ownedProjects Project[] @relation("ProjectOwner")
+  postedBounties Bounty[]
+  memberships  ProjectMember[]
+  claimedBounties Bounty[] @relation("BountyClaimer")
+  assignedTasks Task[]
+  comments     Comment[]
+  notifications Notification[]
+  auditLogs    AuditLog[]
+  announcements Announcement[]
+  announcementReads AnnouncementRead[]
+  applications Approval[] @relation("ApprovalApplicant")
+  approvalsToReview Approval[] @relation("ApprovalApprover")
+  conversationsLow Conversation[] @relation("ConvLow")
+  conversationsHigh Conversation[] @relation("ConvHigh")
+  sentMessages Message[]
+  reportsWritten Report[] @relation("ReportAuthor")
+  reportsReceived Report[] @relation("ReportRecipient")
+  personalTasks PersonalTask[]
+  createdAt    DateTime   @default(now()) @map("created_at")
+  updatedAt    DateTime   @updatedAt @map("updated_at")
+
+  @@map("users")
+}
+
+/// 系统级角色：admin / teacher / lab_admin / lab_member / user
+model Role {
+  id          String           @id @default(uuid())
+  code        String           @unique
+  name        String
+  users       UserRole[]
+  permissions RolePermission[]
+
+  @@map("roles")
+}
+
+model UserRole {
+  userId String @map("user_id")
+  roleId String @map("role_id")
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role   Role   @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roleId])
+  @@map("user_roles")
+}
+
+/// 权限码，如 user.manage、role.manage、project.create
+model Permission {
+  id    String           @id @default(uuid())
+  code  String           @unique
+  name  String
+  roles RolePermission[]
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId       String     @map("role_id")
+  permissionId String     @map("permission_id")
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+/// refresh token 只存 sha256 哈希，支持轮换与登出
+model RefreshToken {
+  id        String    @id @default(uuid())
+  userId    String    @map("user_id")
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at")
+  revokedAt DateTime? @map("revoked_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+enum ProjectStatus {
+  planning
+  active
+  paused
+  done
+  archived
+}
+
+enum ProjectRole {
+  owner
+  member
+  viewer
+}
+
+enum BountyStatus {
+  open
+  claimed
+  closed
+}
+
+model Bounty {
+  id            String       @id @default(uuid())
+  title         String
+  description   String       @default("")
+  reward        String       @default("")
+  deadline      DateTime?    @db.Date
+  status        BountyStatus @default(open)
+  posterId      String       @map("poster_id")
+  poster        User         @relation(fields: [posterId], references: [id])
+  projectId     String?      @unique @map("project_id")
+  project       Project?     @relation(fields: [projectId], references: [id])
+  claimedById   String?      @map("claimed_by_id")
+  claimedBy     User?        @relation("BountyClaimer", fields: [claimedById], references: [id])
+  claimedAt     DateTime?    @map("claimed_at")
+  createdAt     DateTime     @default(now()) @map("created_at")
+
+  @@index([posterId])
+  @@index([status])
+  @@map("bounties")
+}
+
+enum TaskStatus {
+  todo
+  doing
+  review
+  done
+  closed
+}
+
+enum TaskPriority {
+  low
+  mid
+  high
+  urgent
+}
+
+model Project {
+  id          String          @id @default(uuid())
+  name        String
+  description String          @default("")
+  githubRepo  String          @default("") @map("github_repo")
+  status      ProjectStatus   @default(planning)
+  startDate   DateTime?       @map("start_date") @db.Date
+  endDate     DateTime?       @map("end_date") @db.Date
+  progress    Int             @default(0)
+  ownerId     String          @map("owner_id")
+  owner       User            @relation("ProjectOwner", fields: [ownerId], references: [id])
+  members     ProjectMember[]
+  tasks       Task[]
+  milestones  Milestone[]
+  bounty      Bounty?
+  createdAt   DateTime        @default(now()) @map("created_at")
+  updatedAt   DateTime        @updatedAt @map("updated_at")
+
+  @@index([ownerId])
+  @@map("projects")
+}
+
+model ProjectMember {
+  projectId   String      @map("project_id")
+  userId      String      @map("user_id")
+  projectRole ProjectRole @map("project_role")
+  project     Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt   DateTime    @default(now()) @map("created_at")
+
+  @@id([projectId, userId])
+  @@index([userId])
+  @@map("project_members")
+}
+
+model Task {
+  id          String       @id @default(uuid())
+  projectId   String       @map("project_id")
+  project     Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  parentId    String?      @map("parent_id")
+  parent      Task?        @relation("SubTasks", fields: [parentId], references: [id])
+  children    Task[]       @relation("SubTasks")
+  assigneeId  String?      @map("assignee_id")
+  assignee    User?        @relation(fields: [assigneeId], references: [id])
+  milestoneId String?      @map("milestone_id")
+  milestone   Milestone?   @relation(fields: [milestoneId], references: [id], onDelete: SetNull)
+  comments    Comment[]
+  title       String
+  description String       @default("")
+  status      TaskStatus   @default(todo)
+  priority    TaskPriority @default(mid)
+  dueDate     DateTime?    @map("due_date") @db.Date
+  progress    Int          @default(0)
+  sortOrder   Int          @default(0) @map("sort_order")
+  createdAt   DateTime     @default(now()) @map("created_at")
+  updatedAt   DateTime     @updatedAt @map("updated_at")
+
+  @@index([projectId])
+  @@index([assigneeId])
+  @@index([milestoneId])
+  @@map("tasks")
+}
+
+model Milestone {
+  id        String    @id @default(uuid())
+  projectId String    @map("project_id")
+  project   Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name      String
+  dueDate   DateTime? @map("due_date") @db.Date
+  sortOrder Int       @default(0) @map("sort_order")
+  tasks     Task[]
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  @@index([projectId])
+  @@map("milestones")
+}
+
+model Comment {
+  id        String   @id @default(uuid())
+  taskId    String   @map("task_id")
+  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  authorId  String   @map("author_id")
+  author    User     @relation(fields: [authorId], references: [id])
+  content   String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([taskId])
+  @@map("comments")
+}
+
+model Notification {
+  id        String    @id @default(uuid())
+  userId    String    @map("user_id")
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      String
+  title     String
+  body      String    @default("")
+  link      String    @default("")
+  targetKey String    @default("") @map("target_key")
+  readAt    DateTime? @map("read_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  @@index([userId, readAt])
+  @@index([userId, type, targetKey])
+  @@map("notifications")
+}
+
+model Announcement {
+  id        String             @id @default(uuid())
+  title     String
+  content   String             @default("")
+  authorId  String             @map("author_id")
+  author    User               @relation(fields: [authorId], references: [id])
+  reads     AnnouncementRead[]
+  createdAt DateTime           @default(now()) @map("created_at")
+
+  @@index([createdAt])
+  @@map("announcements")
+}
+
+model AnnouncementRead {
+  announcementId String       @map("announcement_id")
+  userId         String       @map("user_id")
+  announcement   Announcement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  readAt         DateTime     @default(now()) @map("read_at")
+
+  @@id([announcementId, userId])
+  @@map("announcement_reads")
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  actorId    String?  @map("actor_id")
+  actor      User?    @relation(fields: [actorId], references: [id])
+  action     String
+  entityType String   @map("entity_type")
+  entityId   String   @default("") @map("entity_id")
+  summary    String
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+enum ApprovalType {
+  leave
+  trip
+  expense
+  purchase
+  seal
+  borrow
+}
+
+enum ApprovalStatus {
+  pending
+  approved
+  rejected
+  cancelled
+}
+
+/// 一级办事审批。approval.submit（实验室成员及以上）发起，指定一名有 approval.review 的人。
+model Approval {
+  id          String         @id @default(uuid())
+  type        ApprovalType
+  title       String
+  content     String         @default("")
+  startDate   DateTime?      @map("start_date") @db.Date
+  endDate     DateTime?      @map("end_date") @db.Date
+  status      ApprovalStatus @default(pending)
+  applicantId String         @map("applicant_id")
+  applicant   User           @relation("ApprovalApplicant", fields: [applicantId], references: [id])
+  approverId  String         @map("approver_id")
+  approver    User           @relation("ApprovalApprover", fields: [approverId], references: [id])
+  comment     String         @default("")
+  decidedAt   DateTime?      @map("decided_at")
+  createdAt   DateTime       @default(now()) @map("created_at")
+
+  @@index([applicantId])
+  @@index([approverId, status])
+  @@map("approvals")
+}
+
+/// 两人一条会话。userLowId < userHighId，避免同一对人建两次。
+model Conversation {
+  id            String    @id @default(uuid())
+  userLowId     String    @map("user_low_id")
+  userHighId    String    @map("user_high_id")
+  userLow       User      @relation("ConvLow", fields: [userLowId], references: [id], onDelete: Cascade)
+  userHigh      User      @relation("ConvHigh", fields: [userHighId], references: [id], onDelete: Cascade)
+  messages      Message[]
+  lastMessageAt DateTime  @default(now()) @map("last_message_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  @@unique([userLowId, userHighId])
+  @@index([userLowId])
+  @@index([userHighId])
+  @@map("conversations")
+}
+
+model Message {
+  id             String       @id @default(uuid())
+  conversationId String       @map("conversation_id")
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  senderId       String       @map("sender_id")
+  sender         User         @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  body           String
+  readAt         DateTime?    @map("read_at")
+  createdAt      DateTime     @default(now()) @map("created_at")
+
+  @@index([conversationId, createdAt])
+  @@map("messages")
+}
+
+/// 汇报交给一名导师或管理员，不是审批流。
+model Report {
+  id          String    @id @default(uuid())
+  title       String
+  content     String
+  periodStart DateTime? @map("period_start") @db.Date
+  periodEnd   DateTime? @map("period_end") @db.Date
+  authorId    String    @map("author_id")
+  author      User      @relation("ReportAuthor", fields: [authorId], references: [id])
+  recipientId String    @map("recipient_id")
+  recipient   User      @relation("ReportRecipient", fields: [recipientId], references: [id])
+  readAt      DateTime? @map("read_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  @@index([authorId])
+  @@index([recipientId, readAt])
+  @@map("reports")
+}
+
+enum PersonalTaskStatus {
+  todo
+  doing
+  done
+}
+
+/// 不挂在项目上的个人待办，只有本人能看。
+model PersonalTask {
+  id          String             @id @default(uuid())
+  ownerId     String             @map("owner_id")
+  owner       User               @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  title       String
+  description String             @default("")
+  status      PersonalTaskStatus @default(todo)
+  dueDate     DateTime?          @map("due_date") @db.Date
+  createdAt   DateTime           @default(now()) @map("created_at")
+  updatedAt   DateTime           @updatedAt @map("updated_at")
+
+  @@index([ownerId, status])
+  @@map("personal_tasks")
+}

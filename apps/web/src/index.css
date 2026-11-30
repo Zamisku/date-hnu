@@ -1,0 +1,147 @@
+@font-face {
+  font-family: 'Smiley Sans';
+  src: url('/fonts/SmileySans-Oblique.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+html {
+  background: #000;
+  color-scheme: dark;
+}
+
+body {
+  margin: 0;
+  background: #000;
+  color: #f0f6fc;
+  font-family: 'Smiley Sans', 'PingFang SC', 'Noto Sans SC', sans-serif;
+  font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+#root {
+  min-height: 100vh;
+  background: #000;
+}
+
+.app-shell.app-shell :is(h1, h2, h3, h4, h5) {
+  font-family: 'PingFang SC', 'HarmonyOS Sans SC', 'Noto Sans SC', 'Source Han Sans SC', sans-serif;
+  letter-spacing: -0.02em;
+  font-synthesis: none;
+}
+
+.app-shell .ant-btn-color-primary.ant-btn-variant-solid:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.app-shell.app-shell .ant-layout-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(160px, 420px) minmax(0, 1fr);
+  align-items: center;
+  column-gap: 16px;
+  height: 64px;
+  padding-inline: 24px;
+  line-height: 1.4;
+}
+
+.app-shell.app-shell .ant-menu-item-group-title {
+  font-size: 11px;
+  line-height: 1.4;
+  color: #8b949e;
+}
+
+.app-shell.app-shell .ant-statistic-content-value {
+  font-variant-numeric: tabular-nums;
+  font-size: 30px;
+}
+
+.app-shell .shell-content {
+  animation: shell-enter 0.45s ease-out;
+}
+
+@keyframes shell-enter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.app-shell .board-column {
+  background: transparent;
+  border: 1px solid #30363d;
+  border-radius: 6px;
+  padding: 8px;
+  min-height: 240px;
+}
+
+.app-shell .board-column-over {
+  animation: board-breath 5.6s ease-in-out infinite;
+}
+
+@keyframes board-breath {
+  0%,
+  100% {
+    background-color: rgba(255, 255, 255, 0.04);
+    border-color: rgba(255, 255, 255, 0.22);
+  }
+  50% {
+    background-color: rgba(255, 255, 255, 0.12);
+    border-color: #fff;
+  }
+}
+
+.app-shell.app-shell .ant-checkbox-checked .ant-checkbox-inner::after {
+  border-color: #010409;
+}
+
+.app-shell.app-shell .ant-picker-cell-selected .ant-picker-cell-inner,
+.app-shell.app-shell .ant-picker-cell-range-start .ant-picker-cell-inner,
+.app-shell.app-shell .ant-picker-cell-range-end .ant-picker-cell-inner {
+  color: #010409;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-shell.app-shell .ant-btn-color-primary.ant-btn-variant-solid:active:not(:disabled) {
+    transform: none;
+  }
+
+  .app-shell .shell-content,
+  .app-shell .board-column-over {
+    animation: none;
+  }
+
+  .app-shell .board-column-over {
+    background-color: rgba(255, 255, 255, 0.08);
+    border-color: rgba(255, 255, 255, 0.7);
+  }
+}
+
+.app-shell .markdown-body {
+  background-color: #0b0e14;
+  color: #f0f6fc;
+  font-family: 'PingFang SC', 'HarmonyOS Sans SC', 'Noto Sans SC', 'Source Han Sans SC', sans-serif;
+}
+
+.app-shell .markdown-body a {
+  color: #f0f6fc;
+}
+
+.markdown-body img {
+  max-width: 100%;
+}
+
+.markdown-body pre {
+  white-space: pre-wrap;
+}
+
+.ant-card-hoverable:hover,
+.ant-card-grid-hoverable:hover {
+  box-shadow: none;
+}
+
+.ant-radio-wrapper .ant-radio-checked:not(.ant-radio-disabled)::after {
+  background-color: #010409;
+}
