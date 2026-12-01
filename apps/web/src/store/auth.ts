@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { authApi } from '../api/auth';
 import { tokenStore, type PublicUser } from '../api/client';
+import { connectSocket, disconnectSocket } from '../lib/socket';
 
 interface AuthState {
   user: PublicUser | null;
@@ -18,17 +19,20 @@ export const useAuth = create<AuthState>((set) => ({
   async login(username, password) {
     const res = await authApi.login(username, password);
     tokenStore.set(res.accessToken, res.refreshToken);
+    connectSocket(res.accessToken);
     set({ user: res.user });
   },
 
   async register(username, email, studentNo, password) {
     const res = await authApi.register(username, email, studentNo, password);
     tokenStore.set(res.accessToken, res.refreshToken);
+    connectSocket(res.accessToken);
     set({ user: res.user });
   },
 
   async logout() {
     const refresh = tokenStore.refresh;
+    disconnectSocket();
     tokenStore.clear();
     set({ user: null });
     if (refresh) await authApi.logout(refresh).catch(() => undefined);
@@ -36,12 +40,16 @@ export const useAuth = create<AuthState>((set) => ({
 
   async loadMe() {
     if (!tokenStore.access) {
+      disconnectSocket();
       set({ ready: true });
       return;
     }
     try {
-      set({ user: await authApi.me(), ready: true });
+      const user = await authApi.me();
+      connectSocket(tokenStore.access);
+      set({ user, ready: true });
     } catch {
+      disconnectSocket();
       tokenStore.clear();
       set({ user: null, ready: true });
     }

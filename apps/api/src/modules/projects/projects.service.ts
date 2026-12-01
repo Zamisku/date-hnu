@@ -4,7 +4,14 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma, ProjectRole, ProjectStatus, TaskStatus } from '@prisma/client';
-import { isProjectOverdue, projectPercent } from '../../common/progress';
+import {
+  calendarDate,
+  isMilestoneOverdue,
+  isProjectOverdue,
+  isTaskOverdue,
+  milestonePercent,
+  projectPercent,
+} from '../../common/progress';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -70,6 +77,102 @@ export class ProjectsService {
     };
   }
 
+  async gantt(projectId: string) {
+    const project = await this.prisma.project.findUnique({
+      where: { id: projectId },
+      select: {
+        id: true,
+        name: true,
+        startDate: true,
+        endDate: true,
+        status: true,
+        milestones: {
+          select: {
+            id: true,
+            name: true,
+            startDate: true,
+            dueDate: true,
+            sortOrder: true,
+          },
+          orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+        },
+        tasks: {
+          select: {
+            id: true,
+            projectId: true,
+            parentId: true,
+            milestoneId: true,
+            title: true,
+            description: true,
+            status: true,
+            priority: true,
+            startDate: true,
+            dueDate: true,
+            progress: true,
+            sortOrder: true,
+            createdAt: true,
+            assignee: { select: { id: true, username: true } },
+          },
+          orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+        },
+      },
+    });
+    if (!project) throw new NotFoundException('项目不存在');
+
+    const milestones = project.milestones.map((m) => {
+      const msTasks = project.tasks.filter((t) => t.milestoneId === m.id);
+      const open = msTasks.filter((t) => t.status !== 'closed');
+      const progress = milestonePercent(msTasks);
+      const overdue = isMilestoneOverdue(m, progress);
+      return {
+        id: m.id,
+        name: m.name,
+        startDate: m.startDate,
+        dueDate: m.dueDate,
+        sortOrder: m.sortOrder,
+        progress,
+        overdue,
+        isOverdue: overdue,
+        taskCount: open.length,
+      };
+    });
+
+    const tasks = project.tasks.map((t) => {
+      const overdue = isTaskOverdue(t);
+      return {
+        id: t.id,
+        projectId: t.projectId,
+        parentId: t.parentId,
+        milestoneId: t.milestoneId,
+        title: t.title,
+        description: t.description,
+        status: t.status,
+        priority: t.priority,
+        startDate: t.startDate,
+        dueDate: t.dueDate,
+        progress: t.status === 'done' ? 100 : t.progress,
+        sortOrder: t.sortOrder,
+        createdAt: t.createdAt,
+        assignee: t.assignee,
+        overdue,
+        isOverdue: overdue,
+      };
+    });
+
+    return {
+      project: {
+        id: project.id,
+        name: project.name,
+        startDate: project.startDate,
+        endDate: project.endDate,
+        status: project.status,
+        progress: projectPercent(project.milestones, project.tasks),
+      },
+      milestones,
+      tasks,
+    };
+  }
+
   async create(userId: string, input: { name: string; description?: string }) {
     const project = await this.prisma.project.create({
       data: {
@@ -94,12 +197,25 @@ export class ProjectsService {
     patch: {
       name?: string;
       description?: string;
-      startDate?: Date;
+      startDate?: Date | null;
       endDate?: Date | null;
       githubRepo?: string;
     },
   ) {
-    await this.ensureExists(projectId);
+    const before = await this.ensureExists(projectId);
+    if (patch.startDate !== undefined || patch.endDate !== undefined) {
+      const nextStartDate =
+        patch.startDate !== undefined ? patch.startDate : before.startDate;
+      const nextEndDate =
+        patch.endDate !== undefined ? patch.endDate : before.endDate;
+      if (
+        nextStartDate &&
+        nextEndDate &&
+        calendarDate(nextEndDate) < calendarDate(nextStartDate)
+      ) {
+        throw new BadRequestException('结束日期不能早于开始日期');
+      }
+    }
     const updated = await this.prisma.project.update({
       where: { id: projectId },
       data: patch,

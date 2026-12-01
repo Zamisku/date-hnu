@@ -253,9 +253,11 @@ describe('MilestonesController', () => {
     it('validates CreateMilestoneDto', async () => {
       const valid = await validateBody(pipe, CreateMilestoneDto, {
         name: 'Alpha Release',
+        startDate: '2026-04-01',
         dueDate: '2026-05-01',
       });
       expect(valid).toBeInstanceOf(CreateMilestoneDto);
+      expect(valid.startDate).toBeInstanceOf(Date);
       expect(valid.dueDate).toBeInstanceOf(Date);
 
       expect(
@@ -271,6 +273,12 @@ describe('MilestonesController', () => {
       await expect(
         validateBody(pipe, CreateMilestoneDto, {
           name: 'Valid',
+          startDate: 'not-a-date',
+        }),
+      ).rejects.toThrow(BadRequestException);
+      await expect(
+        validateBody(pipe, CreateMilestoneDto, {
+          name: 'Valid',
           dueDate: 'bad-date',
         }),
       ).rejects.toThrow(BadRequestException);
@@ -279,17 +287,21 @@ describe('MilestonesController', () => {
       ).rejects.toThrow(BadRequestException);
     });
 
-    it('validates UpdateMilestoneDto including nullable dueDate', async () => {
+    it('validates UpdateMilestoneDto including nullable startDate and dueDate', async () => {
       const cleared = await validateBody(pipe, UpdateMilestoneDto, {
         name: 'Renamed',
+        startDate: null,
         dueDate: null,
       });
       expect(cleared).toBeInstanceOf(UpdateMilestoneDto);
+      expect(cleared.startDate).toBeNull();
       expect(cleared.dueDate).toBeNull();
 
       const updated = await validateBody(pipe, UpdateMilestoneDto, {
+        startDate: '2026-07-01',
         dueDate: '2026-08-01',
       });
+      expect(updated.startDate).toBeInstanceOf(Date);
       expect(updated.dueDate).toBeInstanceOf(Date);
 
       await expect(
@@ -297,6 +309,9 @@ describe('MilestonesController', () => {
       ).rejects.toThrow(BadRequestException);
       await expect(
         validateBody(pipe, UpdateMilestoneDto, { name: 'a'.repeat(101) }),
+      ).rejects.toThrow(BadRequestException);
+      await expect(
+        validateBody(pipe, UpdateMilestoneDto, { startDate: 'not-a-date' }),
       ).rejects.toThrow(BadRequestException);
       await expect(
         validateBody(pipe, UpdateMilestoneDto, { dueDate: 'not-a-date' }),

@@ -1,6 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { isProjectOverdue, isTaskOverdue } from '../../common/progress';
-import { userCanViewAll } from '../../common/view-all';
 import { PrismaService } from '../../prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 
@@ -12,7 +11,9 @@ export class DashboardService {
   ) {}
 
   async get(userId: string) {
-    const viewAll = await userCanViewAll(this.prisma, userId);
+    const permissions = await this.permissionCodes(userId);
+    const viewAll = permissions.has('project.view_all');
+    const canReviewApprovals = permissions.has('approval.review');
     const visible = await this.prisma.project.findMany({
       where: viewAll ? {} : { members: { some: { userId } } },
       select: { id: true },
@@ -47,19 +48,13 @@ export class DashboardService {
       myOverdueTasks: mine.filter((t) => isTaskOverdue(t)).length,
       awaitingMyAcceptance,
       unreadAnnouncements: await this.unreadAnnouncements(userId),
-      pendingApprovals: await this.prisma.approval.count({
-        where: { approverId: userId, status: 'pending' },
-      }),
+      pendingApprovals: canReviewApprovals
+        ? await this.pendingApprovals(userId)
+        : 0,
       personalOpenTasks: await this.prisma.personalTask.count({
         where: { ownerId: userId, status: { not: 'done' } },
       }),
-      unreadMessages: await this.prisma.message.count({
-        where: {
-          readAt: null,
-          senderId: { not: userId },
-          conversation: { OR: [{ userLowId: userId }, { userHighId: userId }] },
-        },
-      }),
+      unreadMessages: await this.unreadMessages(userId),
       unreadReports: await this.prisma.report.count({
         where: { recipientId: userId, readAt: null },
       }),
@@ -115,11 +110,65 @@ export class DashboardService {
     return bucket === 'overdue' ? mapped.filter((t) => t.overdue) : mapped;
   }
 
+  private async permissionCodes(userId: string) {
+    const links = await this.prisma.userRole.findMany({
+      where: { userId },
+      select: {
+        role: {
+          select: {
+            permissions: { select: { permission: { select: { code: true } } } },
+          },
+        },
+      },
+    });
+    return new Set(
+      links.flatMap((link) =>
+        link.role.permissions.map((item) => item.permission.code),
+      ),
+    );
+  }
+
+  private async pendingApprovals(userId: string) {
+    return this.prisma.approval.count({
+      where: {
+        status: 'pending',
+        OR: [
+          {
+            steps: {
+              some: {
+                status: 'pending',
+                assignees: { some: { userId, status: 'pending' } },
+              },
+            },
+          },
+          { steps: { none: {} }, approverId: userId },
+        ],
+      },
+    });
+  }
+
   private async unreadAnnouncements(userId: string) {
     const [total, read] = await Promise.all([
       this.prisma.announcement.count(),
       this.prisma.announcementRead.count({ where: { userId } }),
     ]);
     return Math.max(0, total - read);
+  }
+
+  private async unreadMessages(userId: string) {
+    const memberships = await this.prisma.conversationMember.findMany({
+      where: { userId },
+      select: { conversationId: true, lastReadAt: true },
+    });
+    if (memberships.length === 0) return 0;
+    return this.prisma.message.count({
+      where: {
+        senderId: { not: userId },
+        OR: memberships.map((m) => ({
+          conversationId: m.conversationId,
+          ...(m.lastReadAt ? { createdAt: { gt: m.lastReadAt } } : {}),
+        })),
+      },
+    });
   }
 }

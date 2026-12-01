@@ -20,6 +20,7 @@ interface TaskRow {
   description: string;
   status: TaskStatus;
   priority: TaskPriority;
+  startDate: Date | null;
   dueDate: Date | null;
   sortOrder: number;
   createdAt: Date;
@@ -37,6 +38,7 @@ function makeTaskRow(overrides: Partial<TaskRow> = {}): TaskRow {
     description: '补充单元测试',
     status: 'todo',
     priority: 'mid',
+    startDate: null,
     dueDate: new Date('2099-01-01T00:00:00.000Z'),
     sortOrder: 0,
     createdAt: new Date('2026-01-01T00:00:00.000Z'),
@@ -162,6 +164,7 @@ describe('TasksService', () => {
           title: '完成后端测试',
           description: '',
           priority: undefined,
+          startDate: undefined,
           dueDate: undefined,
           assigneeId: undefined,
           parentId: undefined,
@@ -284,6 +287,49 @@ describe('TasksService', () => {
       ).rejects.toThrow(new BadRequestException('里程碑不存在或不属于该项目'));
       expect(taskCreateMock).not.toHaveBeenCalled();
     });
+
+    it('accepts startDate including same-day startDate === dueDate and rejects dueDate < startDate on create', async () => {
+      await expect(
+        service.create(
+          'p-1',
+          {
+            title: 'bad-range',
+            startDate: new Date('2026-06-10T00:00:00.000Z'),
+            dueDate: new Date('2026-06-09T00:00:00.000Z'),
+          },
+          'u-1',
+        ),
+      ).rejects.toThrow(new BadRequestException('截止日期不能早于开始日期'));
+      expect(taskCreateMock).not.toHaveBeenCalled();
+
+      const sameDay = new Date('2026-06-10T00:00:00.000Z');
+      taskCreateMock.mockResolvedValueOnce(
+        makeTaskRow({
+          title: 'same-day',
+          startDate: sameDay,
+          dueDate: sameDay,
+          assignee: null,
+          assigneeId: null,
+        }),
+      );
+      projectFindUniqueMock.mockResolvedValueOnce({ name: '研发平台' });
+      auditWriteMock.mockResolvedValueOnce(undefined);
+
+      const res = await service.create(
+        'p-1',
+        { title: 'same-day', startDate: sameDay, dueDate: sameDay },
+        'u-1',
+      );
+      expect(taskCreateMock).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          startDate: sameDay,
+          dueDate: sameDay,
+        }) as unknown,
+        select: expect.any(Object) as unknown,
+      });
+      expect(res.startDate).toEqual(sameDay);
+      expect(res.dueDate).toEqual(sameDay);
+    });
   });
 
   describe('update', () => {
@@ -399,6 +445,51 @@ describe('TasksService', () => {
       await expect(
         service.update('t-1', { milestoneId: 'bad-ms' }, 'u-1'),
       ).rejects.toThrow(new BadRequestException('里程碑不存在或不属于该项目'));
+    });
+
+    it('validates effective startDate/dueDate range on update, allowing same-day and clearing with null', async () => {
+      const existingStart = new Date('2026-06-10T00:00:00.000Z');
+      const existingDue = new Date('2026-06-15T00:00:00.000Z');
+      taskFindUniqueMock.mockResolvedValue(
+        makeTaskRow({ startDate: existingStart, dueDate: existingDue }),
+      );
+
+      // dueDate < existing startDate
+      await expect(
+        service.update(
+          't-1',
+          { dueDate: new Date('2026-06-01T00:00:00.000Z') },
+          'u-1',
+        ),
+      ).rejects.toThrow(new BadRequestException('截止日期不能早于开始日期'));
+
+      // startDate > existing dueDate
+      await expect(
+        service.update(
+          't-1',
+          { startDate: new Date('2026-06-20T00:00:00.000Z') },
+          'u-1',
+        ),
+      ).rejects.toThrow(new BadRequestException('截止日期不能早于开始日期'));
+      expect(taskUpdateMock).not.toHaveBeenCalled();
+
+      // Same-day update allowed
+      taskUpdateMock.mockResolvedValueOnce(
+        makeTaskRow({ startDate: existingDue, dueDate: existingDue }),
+      );
+      const sameDayRes = await service.update(
+        't-1',
+        { startDate: existingDue },
+        'u-1',
+      );
+      expect(sameDayRes.startDate).toEqual(existingDue);
+
+      // Clearing startDate to null is allowed
+      taskUpdateMock.mockResolvedValueOnce(
+        makeTaskRow({ startDate: null, dueDate: existingDue }),
+      );
+      const cleared = await service.update('t-1', { startDate: null }, 'u-1');
+      expect(cleared.startDate).toBeNull();
     });
   });
 

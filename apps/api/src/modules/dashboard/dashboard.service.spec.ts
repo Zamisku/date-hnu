@@ -24,6 +24,7 @@ describe('DashboardService', () => {
   let announcementReadCountMock: jest.Mock<Promise<number>, [unknown]>;
   let approvalCountMock: jest.Mock<Promise<number>, [unknown]>;
   let personalTaskCountMock: jest.Mock<Promise<number>, [unknown]>;
+  let conversationMemberFindManyMock: jest.Mock<Promise<unknown[]>, [unknown]>;
   let messageCountMock: jest.Mock<Promise<number>, [unknown]>;
   let reportCountMock: jest.Mock<Promise<number>, [unknown]>;
   let bountyCountMock: jest.Mock<Promise<number>, [unknown]>;
@@ -38,6 +39,7 @@ describe('DashboardService', () => {
     announcementReadCountMock = jest.fn<Promise<number>, [unknown]>();
     approvalCountMock = jest.fn<Promise<number>, [unknown]>();
     personalTaskCountMock = jest.fn<Promise<number>, [unknown]>();
+    conversationMemberFindManyMock = jest.fn<Promise<unknown[]>, [unknown]>();
     messageCountMock = jest.fn<Promise<number>, [unknown]>();
     reportCountMock = jest.fn<Promise<number>, [unknown]>();
     bountyCountMock = jest.fn<Promise<number>, [unknown]>();
@@ -56,6 +58,7 @@ describe('DashboardService', () => {
             announcementRead: { count: announcementReadCountMock },
             approval: { count: approvalCountMock },
             personalTask: { count: personalTaskCountMock },
+            conversationMember: { findMany: conversationMemberFindManyMock },
             message: { count: messageCountMock },
             report: { count: reportCountMock },
             bounty: { count: bountyCountMock },
@@ -86,6 +89,13 @@ describe('DashboardService', () => {
     );
     approvalCountMock.mockResolvedValue(1);
     personalTaskCountMock.mockResolvedValue(4);
+    conversationMemberFindManyMock.mockResolvedValue([
+      {
+        conversationId: 'c-1',
+        lastReadAt: new Date('2026-06-14T00:00:00.000Z'),
+      },
+      { conversationId: 'c-2', lastReadAt: null },
+    ]);
     messageCountMock.mockResolvedValue(6);
     reportCountMock.mockResolvedValue(3);
     ensureForProjectsMock.mockResolvedValue(undefined);
@@ -141,17 +151,24 @@ describe('DashboardService', () => {
       expect(announcementReadCountMock).toHaveBeenCalledWith({
         where: { userId: 'u-1' },
       });
-      expect(approvalCountMock).toHaveBeenCalledWith({
-        where: { approverId: 'u-1', status: 'pending' },
-      });
+      expect(approvalCountMock).not.toHaveBeenCalled();
       expect(personalTaskCountMock).toHaveBeenCalledWith({
         where: { ownerId: 'u-1', status: { not: 'done' } },
       });
+      expect(conversationMemberFindManyMock).toHaveBeenCalledWith({
+        where: { userId: 'u-1' },
+        select: { conversationId: true, lastReadAt: true },
+      });
       expect(messageCountMock).toHaveBeenCalledWith({
         where: {
-          readAt: null,
           senderId: { not: 'u-1' },
-          conversation: { OR: [{ userLowId: 'u-1' }, { userHighId: 'u-1' }] },
+          OR: [
+            {
+              conversationId: 'c-1',
+              createdAt: { gt: new Date('2026-06-14T00:00:00.000Z') },
+            },
+            { conversationId: 'c-2' },
+          ],
         },
       });
       expect(reportCountMock).toHaveBeenCalledWith({
@@ -164,7 +181,7 @@ describe('DashboardService', () => {
         myOverdueTasks: 1,
         awaitingMyAcceptance: 2,
         unreadAnnouncements: 0,
-        pendingApprovals: 1,
+        pendingApprovals: 0,
         personalOpenTasks: 4,
         unreadMessages: 6,
         unreadReports: 3,
@@ -174,6 +191,38 @@ describe('DashboardService', () => {
       expect('openBounties' in res).toBe(false);
     });
 
+    it('counts pendingApprovals across active step assignees and legacy no-step rows when approval.review is granted', async () => {
+      jest.useFakeTimers().setSystemTime(new Date('2026-06-15T12:00:00.000Z'));
+
+      userRoleFindManyMock.mockResolvedValue(makeRoles(['approval.review']));
+      projectFindManyMock.mockResolvedValue([{ id: 'p-1' }]);
+      taskFindManyMock.mockResolvedValue([]);
+      stubCommonCounts({ announcementTotal: 2, announcementRead: 2 });
+      approvalCountMock.mockResolvedValue(3);
+
+      const res = await service.get('u-reviewer');
+
+      expect(approvalCountMock).toHaveBeenCalledWith({
+        where: {
+          status: 'pending',
+          OR: [
+            {
+              steps: {
+                some: {
+                  status: 'pending',
+                  assignees: {
+                    some: { userId: 'u-reviewer', status: 'pending' },
+                  },
+                },
+              },
+            },
+            { steps: { none: {} }, approverId: 'u-reviewer' },
+          ],
+        },
+      });
+      expect(res.pendingApprovals).toBe(3);
+    });
+
     it('still invokes ensureForProjects([]) when non-viewAll user has no visible projects', async () => {
       jest.useFakeTimers().setSystemTime(new Date('2026-06-15T12:00:00.000Z'));
 
@@ -181,6 +230,7 @@ describe('DashboardService', () => {
       projectFindManyMock.mockResolvedValue([]);
       taskFindManyMock.mockResolvedValue([]);
       stubCommonCounts({ announcementTotal: 4, announcementRead: 1 });
+      conversationMemberFindManyMock.mockResolvedValue([]);
 
       const res = await service.get('u-empty');
 
@@ -188,6 +238,8 @@ describe('DashboardService', () => {
       expect(res.unreadAnnouncements).toBe(3);
       expect(res.myOpenTasks).toBe(0);
       expect(res.myOverdueTasks).toBe(0);
+      expect(res.unreadMessages).toBe(0);
+      expect(messageCountMock).not.toHaveBeenCalled();
     });
 
     it('includes global activeProjects, overdueProjects (active + paused), and openBounties when project.view_all is granted', async () => {

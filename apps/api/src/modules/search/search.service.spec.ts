@@ -22,6 +22,7 @@ describe('SearchService', () => {
   let announcementFindManyMock: jest.Mock<Promise<unknown[]>, [unknown]>;
   let personalTaskFindManyMock: jest.Mock<Promise<unknown[]>, [unknown]>;
   let messageFindManyMock: jest.Mock<Promise<unknown[]>, [unknown]>;
+  let documentFindManyMock: jest.Mock<Promise<unknown[]>, [unknown]>;
   let approvalFindManyMock: jest.Mock<Promise<unknown[]>, [unknown]>;
   let reportFindManyMock: jest.Mock<Promise<unknown[]>, [unknown]>;
 
@@ -33,6 +34,7 @@ describe('SearchService', () => {
     announcementFindManyMock = jest.fn<Promise<unknown[]>, [unknown]>();
     personalTaskFindManyMock = jest.fn<Promise<unknown[]>, [unknown]>();
     messageFindManyMock = jest.fn<Promise<unknown[]>, [unknown]>();
+    documentFindManyMock = jest.fn<Promise<unknown[]>, [unknown]>();
     approvalFindManyMock = jest.fn<Promise<unknown[]>, [unknown]>();
     reportFindManyMock = jest.fn<Promise<unknown[]>, [unknown]>();
 
@@ -49,6 +51,7 @@ describe('SearchService', () => {
             announcement: { findMany: announcementFindManyMock },
             personalTask: { findMany: personalTaskFindManyMock },
             message: { findMany: messageFindManyMock },
+            document: { findMany: documentFindManyMock },
             approval: { findMany: approvalFindManyMock },
             report: { findMany: reportFindManyMock },
           },
@@ -66,6 +69,7 @@ describe('SearchService', () => {
     announcementFindManyMock.mockResolvedValue([]);
     personalTaskFindManyMock.mockResolvedValue([]);
     messageFindManyMock.mockResolvedValue([]);
+    documentFindManyMock.mockResolvedValue([]);
     approvalFindManyMock.mockResolvedValue([]);
     reportFindManyMock.mockResolvedValue([]);
   }
@@ -82,6 +86,7 @@ describe('SearchService', () => {
       expect(userRoleFindManyMock).not.toHaveBeenCalled();
       expect(userFindManyMock).not.toHaveBeenCalled();
       expect(projectFindManyMock).not.toHaveBeenCalled();
+      expect(documentFindManyMock).not.toHaveBeenCalled();
     });
 
     it('trims whitespace first and slices keyword to 40 characters', async () => {
@@ -126,12 +131,19 @@ describe('SearchService', () => {
       ];
       const announcements = [{ id: 'ann-1', title: 'Alpha Notice' }];
       const personalTasks = [{ id: 'pt-1', title: 'Alpha Personal' }];
-      const documents = [{ id: 'p-1', name: 'Alpha', githubRepo: 'org/alpha' }];
+      const githubDocuments = [
+        { id: 'p-1', name: 'Alpha', githubRepo: 'org/alpha' },
+      ];
+      const localDocuments = [
+        { id: 'd-1', title: 'Alpha Workspace Spec', projectId: null },
+        { id: 'd-2', title: 'Alpha Project Spec', projectId: 'p-1' },
+      ];
 
       userFindManyMock.mockResolvedValue(users);
       projectFindManyMock
         .mockResolvedValueOnce(projects)
-        .mockResolvedValueOnce(documents);
+        .mockResolvedValueOnce(githubDocuments);
+      documentFindManyMock.mockResolvedValue(localDocuments);
       taskFindManyMock.mockResolvedValue(tasks);
       announcementFindManyMock.mockResolvedValue(announcements);
       personalTaskFindManyMock.mockResolvedValue(personalTasks);
@@ -186,14 +198,17 @@ describe('SearchService', () => {
         where: {
           body: contains,
           conversation: {
-            OR: [{ userLowId: 'u-1' }, { userHighId: 'u-1' }],
+            members: { some: { userId: 'u-1' } },
           },
         },
         select: {
           body: true,
           conversationId: true,
+          sender: { select: { id: true, username: true } },
           conversation: {
             select: {
+              type: true,
+              name: true,
               userLow: { select: { id: true, username: true } },
               userHigh: { select: { id: true, username: true } },
             },
@@ -214,6 +229,19 @@ describe('SearchService', () => {
         take: 8,
         orderBy: { name: 'asc' },
       });
+      expect(documentFindManyMock).toHaveBeenCalledWith({
+        where: {
+          AND: [
+            {
+              OR: [{ projectId: null }, { project: memberScope }],
+            },
+            { OR: [{ title: contains }, { content: contains }] },
+          ],
+        },
+        select: { id: true, title: true, projectId: true },
+        take: 8,
+        orderBy: { updatedAt: 'desc' },
+      });
       expect(approvalFindManyMock).not.toHaveBeenCalled();
       expect(reportFindManyMock).not.toHaveBeenCalled();
 
@@ -226,7 +254,7 @@ describe('SearchService', () => {
         reports: [],
         personalTasks,
         messages: [],
-        documents,
+        documents: [...githubDocuments, ...localDocuments],
       });
     });
 
@@ -267,6 +295,14 @@ describe('SearchService', () => {
         take: 8,
         orderBy: { name: 'asc' },
       });
+      expect(documentFindManyMock).toHaveBeenCalledWith({
+        where: {
+          AND: [{}, { OR: [{ title: contains }, { content: contains }] }],
+        },
+        select: { id: true, title: true, projectId: true },
+        take: 8,
+        orderBy: { updatedAt: 'desc' },
+      });
       expect(personalTaskFindManyMock).toHaveBeenCalledWith(
         expect.objectContaining({
           where: { ownerId: 'u-admin', title: contains },
@@ -275,7 +311,17 @@ describe('SearchService', () => {
       expect(approvalFindManyMock).toHaveBeenCalledWith({
         where: {
           title: contains,
-          OR: [{ applicantId: 'u-admin' }, { approverId: 'u-admin' }],
+          OR: [
+            { applicantId: 'u-admin' },
+            { approverId: 'u-admin' },
+            {
+              steps: {
+                some: {
+                  assignees: { some: { userId: 'u-admin' } },
+                },
+              },
+            },
+          ],
         },
         select: { id: true, title: true },
         take: 8,
@@ -317,7 +363,7 @@ describe('SearchService', () => {
   });
 
   describe('message result transformation', () => {
-    it('selects peer username based on userLow/userHigh and truncates bodies > 80 chars with ellipsis', async () => {
+    it('selects peer username for direct, group name/sender fallback for group, and truncates bodies > 80 chars with ellipsis', async () => {
       userRoleFindManyMock.mockResolvedValue([]);
       stubEmptyBuckets();
 
@@ -328,7 +374,10 @@ describe('SearchService', () => {
         {
           conversationId: 'c-1',
           body: exactly80,
+          sender: { id: 'u-2', username: 'bob' },
           conversation: {
+            type: 'direct',
+            name: null,
             userLow: { id: 'u-1', username: 'alice' },
             userHigh: { id: 'u-2', username: 'bob' },
           },
@@ -336,9 +385,23 @@ describe('SearchService', () => {
         {
           conversationId: 'c-2',
           body: length81,
+          sender: { id: 'u-0', username: 'zoe' },
           conversation: {
+            type: 'direct',
+            name: null,
             userLow: { id: 'u-0', username: 'zoe' },
             userHigh: { id: 'u-1', username: 'alice' },
+          },
+        },
+        {
+          conversationId: 'c-group',
+          body: 'group message hit',
+          sender: { id: 'u-2', username: 'bob' },
+          conversation: {
+            type: 'group',
+            name: '研发群',
+            userLow: null,
+            userHigh: null,
           },
         },
       ]);
@@ -355,6 +418,11 @@ describe('SearchService', () => {
           conversationId: 'c-2',
           username: 'zoe',
           body: `${'c'.repeat(80)}…`,
+        },
+        {
+          conversationId: 'c-group',
+          username: '研发群',
+          body: 'group message hit',
         },
       ]);
     });

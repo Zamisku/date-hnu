@@ -1,15 +1,18 @@
 import { PlusOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, DatePicker, Descriptions, Drawer, Form, Input, Modal, Select, Table, Tabs, Tag, message } from 'antd';
+import { Button, DatePicker, Descriptions, Divider, Drawer, Form, Input, Modal, Select, Table, Tabs, Tag, message } from 'antd';
 import type { Dayjs } from 'dayjs';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { errorMessage } from '../api/client';
 import { reportsApi, type ReportView } from '../api/reports';
+import { AttachmentPanel } from '../components/AttachmentPanel';
+import { useAuth } from '../store/auth';
 
 export function ReportsPage() {
   const queryClient = useQueryClient();
+  const user = useAuth((s) => s.user);
   const [params, setParams] = useSearchParams();
   const [creating, setCreating] = useState(false);
   const tab = params.get('tab') === 'inbox' ? 'inbox' : 'mine';
@@ -134,16 +137,31 @@ export function ReportsPage() {
       </Modal>
       <Drawer title={detail.data?.title ?? '汇报'} open={!!openId} width={480} onClose={() => setParams((prev) => { const next = new URLSearchParams(prev); next.delete('id'); return next; }, { replace: true })}>
         {detail.data && (
-          <Descriptions column={1} size="small">
-            <Descriptions.Item label="提交人">{detail.data.author.username}</Descriptions.Item>
-            <Descriptions.Item label="接收人">{detail.data.recipient.username}</Descriptions.Item>
-            <Descriptions.Item label="周期">
-              {detail.data.periodStart || detail.data.periodEnd
-                ? `${detail.data.periodStart ? dayjs(detail.data.periodStart).format('YYYY-MM-DD') : '—'} 至 ${detail.data.periodEnd ? dayjs(detail.data.periodEnd).format('YYYY-MM-DD') : '—'}`
-                : '—'}
-            </Descriptions.Item>
-            <Descriptions.Item label="内容">{detail.data.content}</Descriptions.Item>
-          </Descriptions>
+          <>
+            <Descriptions column={1} size="small">
+              <Descriptions.Item label="提交人">{detail.data.author.username}</Descriptions.Item>
+              <Descriptions.Item label="接收人">{detail.data.recipient.username}</Descriptions.Item>
+              <Descriptions.Item label="周期">
+                {detail.data.periodStart || detail.data.periodEnd
+                  ? `${detail.data.periodStart ? dayjs(detail.data.periodStart).format('YYYY-MM-DD') : '—'} 至 ${detail.data.periodEnd ? dayjs(detail.data.periodEnd).format('YYYY-MM-DD') : '—'}`
+                  : '—'}
+              </Descriptions.Item>
+              <Descriptions.Item label="内容">{detail.data.content}</Descriptions.Item>
+            </Descriptions>
+            <Divider style={{ margin: '16px 0' }} />
+            <AttachmentPanel
+              entityType="report"
+              entityId={detail.data.id}
+              canUpload={
+                !!user &&
+                (detail.data.author.id === user.id || detail.data.recipient.id === user.id)
+              }
+              canDelete={(att) =>
+                !!user &&
+                (att.uploaderId === user.id || user.roles.some((role) => role.code === 'admin'))
+              }
+            />
+          </>
         )}
       </Drawer>
     </>

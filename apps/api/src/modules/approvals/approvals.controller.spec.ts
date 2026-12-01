@@ -13,14 +13,20 @@ import {
 import { RouteParamtypes } from '@nestjs/common/enums/route-paramtypes.enum';
 import { AuthGuard } from '@nestjs/passport';
 import { Test } from '@nestjs/testing';
-import { ApprovalType } from '@prisma/client';
+import { ApprovalStepMode, ApprovalType } from '@prisma/client';
 import { PERMISSIONS_KEY } from '../../common/decorators/permissions.decorator';
 import { PROJECT_ROLES_KEY } from '../../common/decorators/project-roles.decorator';
 import { PermissionsGuard } from '../../common/guards/permissions.guard';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ApprovalsController } from './approvals.controller';
 import { ApprovalsService } from './approvals.service';
-import { ApproveDto, CreateApprovalDto, RejectDto } from './dto';
+import {
+  AddSignDto,
+  ApproveDto,
+  CreateApprovalDto,
+  DelegateDto,
+  RejectDto,
+} from './dto';
 
 function getMethod(proto: object, name: string): object {
   return Object.getOwnPropertyDescriptor(proto, name)?.value as object;
@@ -80,10 +86,13 @@ describe('ApprovalsController', () => {
     [string, string, string | undefined]
   >;
   let rejectMock: jest.Mock<Promise<unknown>, [string, string, string]>;
+  let addSignMock: jest.Mock<Promise<unknown>, [string, string, AddSignDto]>;
+  let delegateMock: jest.Mock<Promise<unknown>, [string, string, DelegateDto]>;
   let cancelMock: jest.Mock<Promise<unknown>, [string, string]>;
 
   const validUuid = '11111111-1111-4111-8111-111111111111';
   const validApproverUuid = '22222222-2222-4222-8222-222222222222';
+  const validApproverUuid2 = '33333333-3333-4333-8333-333333333333';
   const currentUser = { id: 'u-1', username: 'alice' };
 
   beforeEach(async () => {
@@ -96,6 +105,8 @@ describe('ApprovalsController', () => {
       [string, string, string | undefined]
     >();
     rejectMock = jest.fn<Promise<unknown>, [string, string, string]>();
+    addSignMock = jest.fn<Promise<unknown>, [string, string, AddSignDto]>();
+    delegateMock = jest.fn<Promise<unknown>, [string, string, DelegateDto]>();
     cancelMock = jest.fn<Promise<unknown>, [string, string]>();
 
     const moduleRef = await Test.createTestingModule({
@@ -110,6 +121,8 @@ describe('ApprovalsController', () => {
             create: createMock,
             approve: approveMock,
             reject: rejectMock,
+            addSign: addSignMock,
+            delegate: delegateMock,
             cancel: cancelMock,
           },
         },
@@ -145,6 +158,8 @@ describe('ApprovalsController', () => {
         ['create', '/', RequestMethod.POST],
         ['approve', ':id/approve', RequestMethod.POST],
         ['reject', ':id/reject', RequestMethod.POST],
+        ['addSign', ':id/add-sign', RequestMethod.POST],
+        ['delegate', ':id/delegate', RequestMethod.POST],
         ['cancel', ':id/cancel', RequestMethod.POST],
       ];
 
@@ -187,6 +202,10 @@ describe('ApprovalsController', () => {
       await expect(controller.list(currentUser, 'inbox')).resolves.toEqual([]);
       expect(listMock).toHaveBeenLastCalledWith('u-1', 'inbox');
 
+      listMock.mockResolvedValueOnce([]);
+      await expect(controller.list(currentUser, 'all')).resolves.toEqual([]);
+      expect(listMock).toHaveBeenLastCalledWith('u-1', 'all');
+
       getMock.mockResolvedValue({ id: validUuid });
       await expect(controller.get(validUuid, currentUser)).resolves.toEqual({
         id: validUuid,
@@ -217,11 +236,39 @@ describe('ApprovalsController', () => {
       ).resolves.toEqual({ id: validUuid, status: 'approved' });
       expect(approveMock).toHaveBeenLastCalledWith(validUuid, 'u-1', undefined);
 
+      approveMock.mockResolvedValueOnce({ id: validUuid, status: 'approved' });
+      await expect(
+        controller.approve(validUuid, currentUser, undefined),
+      ).resolves.toEqual({ id: validUuid, status: 'approved' });
+      expect(approveMock).toHaveBeenLastCalledWith(validUuid, 'u-1', undefined);
+
       rejectMock.mockResolvedValue({ id: validUuid, status: 'rejected' });
       await expect(
         controller.reject(validUuid, currentUser, { comment: '材料不全' }),
       ).resolves.toEqual({ id: validUuid, status: 'rejected' });
       expect(rejectMock).toHaveBeenCalledWith(validUuid, 'u-1', '材料不全');
+
+      const addSignDto: AddSignDto = {
+        position: 'parallel',
+        approverIds: [validApproverUuid2],
+        mode: ApprovalStepMode.countersign,
+        comment: '会签',
+      };
+      addSignMock.mockResolvedValue({ id: validUuid, status: 'pending' });
+      await expect(
+        controller.addSign(validUuid, currentUser, addSignDto),
+      ).resolves.toEqual({ id: validUuid, status: 'pending' });
+      expect(addSignMock).toHaveBeenCalledWith(validUuid, 'u-1', addSignDto);
+
+      const delegateDto: DelegateDto = {
+        targetUserId: validApproverUuid2,
+        comment: '外出代批',
+      };
+      delegateMock.mockResolvedValue({ id: validUuid, status: 'pending' });
+      await expect(
+        controller.delegate(validUuid, currentUser, delegateDto),
+      ).resolves.toEqual({ id: validUuid, status: 'pending' });
+      expect(delegateMock).toHaveBeenCalledWith(validUuid, 'u-1', delegateDto);
 
       cancelMock.mockResolvedValue({ id: validUuid, status: 'cancelled' });
       await expect(controller.cancel(validUuid, currentUser)).resolves.toEqual({
@@ -250,8 +297,15 @@ describe('ApprovalsController', () => {
       transform: true,
     });
 
-    it('binds ParseUUIDPipe on get, approve, reject, and cancel :id params and rejects invalid UUIDs', async () => {
-      for (const handler of ['get', 'approve', 'reject', 'cancel']) {
+    it('binds ParseUUIDPipe on get, approve, reject, addSign, delegate, and cancel :id params and rejects invalid UUIDs', async () => {
+      for (const handler of [
+        'get',
+        'approve',
+        'reject',
+        'addSign',
+        'delegate',
+        'cancel',
+      ]) {
         expectParamParseUUIDPipe(ApprovalsController, handler, ['id']);
       }
 
@@ -263,7 +317,7 @@ describe('ApprovalsController', () => {
       ).rejects.toThrow(BadRequestException);
     });
 
-    it('validates CreateApprovalDto boundaries, date transformation, and rejects invalid payloads', async () => {
+    it('validates CreateApprovalDto legacy + multi-step payloads and rejects invalid payloads', async () => {
       for (const type of Object.values(ApprovalType)) {
         const parsed = await validateBody(pipe, CreateApprovalDto, {
           type,
@@ -284,6 +338,29 @@ describe('ApprovalsController', () => {
       expect(full).toBeInstanceOf(CreateApprovalDto);
       expect(full.startDate).toBeInstanceOf(Date);
       expect(full.endDate).toBeInstanceOf(Date);
+
+      const multiStep = await validateBody(pipe, CreateApprovalDto, {
+        type: ApprovalType.purchase,
+        title: '多级审批',
+        steps: [
+          {
+            name: '导师审核',
+            mode: ApprovalStepMode.single,
+            approverIds: [validApproverUuid],
+          },
+          {
+            mode: ApprovalStepMode.countersign,
+            approverIds: [validApproverUuid, validApproverUuid2],
+          },
+          {
+            name: '或签节点',
+            mode: ApprovalStepMode.or_sign,
+            approverIds: [validApproverUuid2],
+          },
+        ],
+      });
+      expect(multiStep).toBeInstanceOf(CreateApprovalDto);
+      expect(multiStep.steps).toHaveLength(3);
 
       expect(
         await validateBody(pipe, CreateApprovalDto, {
@@ -368,13 +445,61 @@ describe('ApprovalsController', () => {
         validateBody(pipe, CreateApprovalDto, {
           type: ApprovalType.leave,
           title: '请假',
+          steps: [],
+        }),
+      ).rejects.toThrow(BadRequestException);
+      await expect(
+        validateBody(pipe, CreateApprovalDto, {
+          type: ApprovalType.leave,
+          title: '请假',
+          steps: [null],
+        }),
+      ).rejects.toThrow(BadRequestException);
+      await expect(
+        validateBody(pipe, CreateApprovalDto, {
+          type: ApprovalType.leave,
+          title: '请假',
+          steps: [{ mode: 'single', approverIds: [] }],
+        }),
+      ).rejects.toThrow(BadRequestException);
+      await expect(
+        validateBody(pipe, CreateApprovalDto, {
+          type: ApprovalType.leave,
+          title: '请假',
+          steps: [{ mode: 'invalid', approverIds: [validApproverUuid] }],
+        }),
+      ).rejects.toThrow(BadRequestException);
+      await expect(
+        validateBody(pipe, CreateApprovalDto, {
+          type: ApprovalType.leave,
+          title: '请假',
+          steps: [{ mode: 'single', approverIds: ['not-a-uuid'] }],
+        }),
+      ).rejects.toThrow(BadRequestException);
+      await expect(
+        validateBody(pipe, CreateApprovalDto, {
+          type: ApprovalType.leave,
+          title: '请假',
+          steps: [
+            {
+              mode: 'single',
+              approverIds: [validApproverUuid],
+              extra: true,
+            },
+          ],
+        }),
+      ).rejects.toThrow(BadRequestException);
+      await expect(
+        validateBody(pipe, CreateApprovalDto, {
+          type: ApprovalType.leave,
+          title: '请假',
           approverId: validApproverUuid,
           extra: true,
         }),
       ).rejects.toThrow(BadRequestException);
     });
 
-    it('validates ApproveDto and RejectDto', async () => {
+    it('validates ApproveDto, RejectDto, AddSignDto, and DelegateDto', async () => {
       expect(await validateBody(pipe, ApproveDto, {})).toBeInstanceOf(
         ApproveDto,
       );
@@ -419,6 +544,82 @@ describe('ApprovalsController', () => {
       ).rejects.toThrow(BadRequestException);
       await expect(
         validateBody(pipe, RejectDto, { comment: 'no', extra: true }),
+      ).rejects.toThrow(BadRequestException);
+
+      for (const position of ['before', 'after', 'parallel'] as const) {
+        expect(
+          await validateBody(pipe, AddSignDto, {
+            position,
+            approverIds: [validApproverUuid],
+            mode: ApprovalStepMode.countersign,
+            name: '加签节点',
+            comment: '请协助审核',
+          }),
+        ).toBeInstanceOf(AddSignDto);
+      }
+
+      await expect(
+        validateBody(pipe, AddSignDto, {
+          position: 'invalid',
+          approverIds: [validApproverUuid],
+        }),
+      ).rejects.toThrow(BadRequestException);
+      await expect(
+        validateBody(pipe, AddSignDto, {
+          position: 'after',
+          approverIds: [],
+        }),
+      ).rejects.toThrow(BadRequestException);
+      await expect(
+        validateBody(pipe, AddSignDto, {
+          position: 'before',
+          approverIds: ['not-a-uuid'],
+        }),
+      ).rejects.toThrow(BadRequestException);
+      await expect(
+        validateBody(pipe, AddSignDto, {
+          position: 'parallel',
+          approverIds: [validApproverUuid],
+          mode: 'unknown',
+        }),
+      ).rejects.toThrow(BadRequestException);
+      await expect(
+        validateBody(pipe, AddSignDto, {
+          position: 'parallel',
+          approverIds: [validApproverUuid],
+          extra: true,
+        }),
+      ).rejects.toThrow(BadRequestException);
+
+      expect(
+        await validateBody(pipe, DelegateDto, {
+          targetUserId: validApproverUuid,
+          comment: '转交处理',
+        }),
+      ).toBeInstanceOf(DelegateDto);
+      expect(
+        await validateBody(pipe, DelegateDto, {
+          targetUserId: validApproverUuid,
+        }),
+      ).toBeInstanceOf(DelegateDto);
+
+      await expect(validateBody(pipe, DelegateDto, {})).rejects.toThrow(
+        BadRequestException,
+      );
+      await expect(
+        validateBody(pipe, DelegateDto, { targetUserId: 'not-a-uuid' }),
+      ).rejects.toThrow(BadRequestException);
+      await expect(
+        validateBody(pipe, DelegateDto, {
+          targetUserId: validApproverUuid,
+          comment: 'a'.repeat(501),
+        }),
+      ).rejects.toThrow(BadRequestException);
+      await expect(
+        validateBody(pipe, DelegateDto, {
+          targetUserId: validApproverUuid,
+          extra: true,
+        }),
       ).rejects.toThrow(BadRequestException);
     });
   });

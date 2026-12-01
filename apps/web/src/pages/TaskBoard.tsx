@@ -9,7 +9,7 @@ import {
   type DragEndEvent,
 } from '@dnd-kit/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, Card, Collapse, DatePicker, Drawer, Form, Input, Mentions, Select, Space, Tag, Typography, message } from 'antd';
+import { Button, Card, Collapse, DatePicker, Divider, Drawer, Form, Input, Mentions, Select, Space, Tag, Typography, message } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
 import { commentsApi } from '../api/comments';
@@ -25,6 +25,8 @@ import {
   type TaskStatus,
   type TaskView,
 } from '../api/tasks';
+import { AttachmentPanel } from '../components/AttachmentPanel';
+import { canDragTaskCard, canTransitionTask } from '../lib/task-transitions';
 
 interface Props {
   projectId: string;
@@ -50,6 +52,7 @@ export function TaskBoard({ projectId, members, canEdit, isOwner, openTaskId }: 
     void queryClient.invalidateQueries({ queryKey: ['project', projectId] });
     void queryClient.invalidateQueries({ queryKey: ['projects'] });
     void queryClient.invalidateQueries({ queryKey: ['milestones', projectId] });
+    void queryClient.invalidateQueries({ queryKey: ['gantt', projectId] });
     void queryClient.invalidateQueries({ queryKey: ['notifications'] });
     void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
   };
@@ -62,10 +65,13 @@ export function TaskBoard({ projectId, members, canEdit, isOwner, openTaskId }: 
 
   function onDragEnd(e: DragEndEvent) {
     const taskId = String(e.active.id);
-    const to = e.over?.id as TaskStatus | undefined;
+    const overId = e.over?.id;
     const task = tasks.data?.find((t) => t.id === taskId);
-    if (!task || !to || task.status === to) return;
-    moveMut.mutate({ id: taskId, status: to });
+    if (!task || overId == null) return;
+    const to = String(overId);
+    if (task.status === to) return;
+    if (!canTransitionTask(task.status, to, isOwner)) return;
+    moveMut.mutate({ id: taskId, status: to as TaskStatus });
   }
 
   const all = tasks.data ?? [];
@@ -90,6 +96,7 @@ export function TaskBoard({ projectId, members, canEdit, isOwner, openTaskId }: 
               tasks={topLevel.filter((t) => t.status === status)}
               milestoneName={milestoneName}
               draggable={canEdit}
+              isOwner={isOwner}
               onOpen={(t) => setActiveId(t.id)}
             />
           ))}
@@ -136,12 +143,14 @@ function Column({
   tasks,
   milestoneName,
   draggable,
+  isOwner,
   onOpen,
 }: {
   status: TaskStatus;
   tasks: TaskView[];
   milestoneName: Map<string, string>;
   draggable: boolean;
+  isOwner: boolean;
   onOpen: (t: TaskView) => void;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: status });
@@ -155,7 +164,7 @@ function Column({
           key={t.id}
           task={t}
           milestoneName={t.milestoneId ? milestoneName.get(t.milestoneId) : undefined}
-          draggable={draggable}
+          draggable={canDragTaskCard(t.status, draggable, isOwner)}
           onOpen={onOpen}
         />
       ))}
@@ -197,9 +206,13 @@ function TaskCard({
           {task.overdue && <Tag color="error">逾期</Tag>}
           {task.assignee && <Typography.Text type="secondary">{task.assignee.username}</Typography.Text>}
           {milestoneName && <Typography.Text type="secondary">{milestoneName}</Typography.Text>}
-          {task.dueDate && (
+          {(task.startDate || task.dueDate) && (
             <Typography.Text type={task.overdue ? 'danger' : 'secondary'}>
-              {dayjs(task.dueDate).format('MM-DD')}
+              {task.startDate && task.dueDate
+                ? `${dayjs(task.startDate).format('MM-DD')} ~ ${dayjs(task.dueDate).format('MM-DD')}`
+                : task.startDate
+                  ? `起 ${dayjs(task.startDate).format('MM-DD')}`
+                  : dayjs(task.dueDate).format('MM-DD')}
             </Typography.Text>
           )}
         </Space>
@@ -212,6 +225,7 @@ interface TaskFormValues {
   title: string;
   description?: string;
   priority?: TaskPriority;
+  startDate?: dayjs.Dayjs;
   dueDate?: dayjs.Dayjs;
   assigneeId?: string;
   milestoneId?: string;
@@ -221,7 +235,8 @@ type TaskSubmit = {
   title: string;
   description?: string;
   priority?: TaskPriority;
-  dueDate?: string;
+  startDate?: string | null;
+  dueDate?: string | null;
   assigneeId?: string | null;
   milestoneId?: string | null;
 };
@@ -244,6 +259,7 @@ function TaskForm(props: {
               priority: props.initial.priority,
               assigneeId: props.initial.assignee?.id,
               milestoneId: props.initial.milestoneId ?? undefined,
+              startDate: props.initial.startDate ? dayjs(props.initial.startDate) : undefined,
               dueDate: props.initial.dueDate ? dayjs(props.initial.dueDate) : undefined,
             }
           : { priority: 'mid' }
@@ -255,7 +271,8 @@ function TaskForm(props: {
             title: v.title,
             description: v.description,
             priority: v.priority,
-            dueDate: v.dueDate ? v.dueDate.format('YYYY-MM-DD') : undefined,
+            startDate: v.startDate ? v.startDate.format('YYYY-MM-DD') : props.initial?.startDate ? null : undefined,
+            dueDate: v.dueDate ? v.dueDate.format('YYYY-MM-DD') : props.initial?.dueDate ? null : undefined,
             assigneeId: v.assigneeId ?? null,
             milestoneId: v.milestoneId ?? null,
           });
@@ -281,7 +298,25 @@ function TaskForm(props: {
       <Form.Item name="milestoneId" label="里程碑">
         <Select allowClear placeholder="不归入里程碑" options={props.milestones.map((m) => ({ value: m.id, label: m.name }))} />
       </Form.Item>
-      <Form.Item name="dueDate" label="截止日期">
+      <Form.Item name="startDate" label="开始日期">
+        <DatePicker style={{ width: '100%' }} />
+      </Form.Item>
+      <Form.Item
+        name="dueDate"
+        label="截止日期"
+        dependencies={['startDate']}
+        rules={[
+          ({ getFieldValue }) => ({
+            validator(_, value?: dayjs.Dayjs) {
+              const start = getFieldValue('startDate') as dayjs.Dayjs | undefined;
+              if (!start || !value || !value.isBefore(start, 'day')) {
+                return Promise.resolve();
+              }
+              return Promise.reject(new Error('截止日期不能早于开始日期'));
+            },
+          }),
+        ]}
+      >
         <DatePicker style={{ width: '100%' }} />
       </Form.Item>
       <Button type="primary" htmlType="submit" loading={pending} block>
@@ -310,6 +345,7 @@ function TaskDrawer(props: {
     <Drawer title={task?.title} open={!!task} onClose={props.onClose} width={460} destroyOnHidden>
       {task && props.canEdit && (
         <TaskForm
+          key={task.id}
           members={props.members}
           milestones={props.milestones}
           initial={task}
@@ -376,6 +412,18 @@ function TaskDrawer(props: {
               </Button>
             </Form>
           )}
+        </>
+      )}
+
+      {task && (
+        <>
+          <Divider style={{ margin: '16px 0' }} />
+          <AttachmentPanel
+            entityType="task"
+            entityId={task.id}
+            canUpload={props.canEdit}
+            canDelete={props.isOwner ? () => true : undefined}
+          />
         </>
       )}
 

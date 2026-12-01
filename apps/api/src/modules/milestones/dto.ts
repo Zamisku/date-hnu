@@ -20,6 +20,12 @@ export class CreateMilestoneDto {
   @IsOptional()
   @Type(() => Date)
   @IsDate()
+  startDate?: Date;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @Type(() => Date)
+  @IsDate()
   dueDate?: Date;
 }
 
@@ -30,6 +36,14 @@ export class UpdateMilestoneDto {
   @MinLength(1)
   @MaxLength(100)
   name?: string;
+
+  /** null 表示清除开始日期 */
+  @ApiPropertyOptional({ nullable: true })
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null)
+  @Type(() => Date)
+  @IsDate()
+  startDate?: Date | null;
 
   /** null 表示清除截止日期 */
   @ApiPropertyOptional({ nullable: true })

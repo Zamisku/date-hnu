@@ -17,7 +17,13 @@ import {
 import { Permissions } from '../../common/decorators/permissions.decorator';
 import { PermissionsGuard } from '../../common/guards/permissions.guard';
 import { ApprovalsService } from './approvals.service';
-import { ApproveDto, CreateApprovalDto, RejectDto } from './dto';
+import {
+  AddSignDto,
+  ApproveDto,
+  CreateApprovalDto,
+  DelegateDto,
+  RejectDto,
+} from './dto';
 
 @ApiTags('approvals')
 @ApiBearerAuth()
@@ -51,9 +57,9 @@ export class ApprovalsController {
   approve(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: AuthUser,
-    @Body() dto: ApproveDto,
+    @Body() dto?: ApproveDto,
   ) {
-    return this.approvals.approve(id, user.id, dto.comment);
+    return this.approvals.approve(id, user.id, dto?.comment);
   }
 
   @Post(':id/reject')
@@ -63,6 +69,24 @@ export class ApprovalsController {
     @Body() dto: RejectDto,
   ) {
     return this.approvals.reject(id, user.id, dto.comment);
+  }
+
+  @Post(':id/add-sign')
+  addSign(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthUser,
+    @Body() dto: AddSignDto,
+  ) {
+    return this.approvals.addSign(id, user.id, dto);
+  }
+
+  @Post(':id/delegate')
+  delegate(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthUser,
+    @Body() dto: DelegateDto,
+  ) {
+    return this.approvals.delegate(id, user.id, dto);
   }
 
   @Post(':id/cancel')

@@ -1,8 +1,9 @@
-import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
+import { ApiValidationPipe } from './common/api-validation.pipe';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter';
+import { mountAuthenticatedDocsRoute } from './modules/projects/docs-route';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
@@ -10,13 +11,17 @@ async function bootstrap() {
   app.setGlobalPrefix('api', { exclude: ['/'] });
   app.enableCors({ origin: process.env.WEB_ORIGIN ?? 'http://localhost:5173' });
   app.useGlobalPipes(
-    new ValidationPipe({
+    new ApiValidationPipe({
       whitelist: true,
       forbidNonWhitelisted: true,
       transform: true,
     }),
   );
   app.useGlobalFilters(new HttpExceptionFilter());
+
+  // Registered before Swagger so a bearer token can return JSON from this
+  // path. Unauthenticated GET /api/docs still falls through to Swagger UI.
+  mountAuthenticatedDocsRoute(app);
 
   const doc = new DocumentBuilder()
     .setTitle('项目管理平台 API')

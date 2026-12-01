@@ -377,6 +377,333 @@ describe('ProjectsService', () => {
       expect(auditWriteMock).not.toHaveBeenCalled();
       expect(res).toEqual(updated);
     });
+
+    it('validates startDate/endDate range on update, allowing same-day and null clears', async () => {
+      // endDate < startDate when both provided
+      projectFindUniqueMock.mockResolvedValueOnce(
+        makeProjectRecord({ startDate: null, endDate: null }),
+      );
+      await expect(
+        service.update('p-1', {
+          startDate: new Date('2026-06-10T00:00:00.000Z'),
+          endDate: new Date('2026-06-09T00:00:00.000Z'),
+        }),
+      ).rejects.toThrow(new BadRequestException('结束日期不能早于开始日期'));
+
+      // endDate < existing startDate
+      projectFindUniqueMock.mockResolvedValueOnce(
+        makeProjectRecord({
+          startDate: new Date('2026-06-10T00:00:00.000Z'),
+          endDate: new Date('2026-06-20T00:00:00.000Z'),
+        }),
+      );
+      await expect(
+        service.update('p-1', {
+          endDate: new Date('2026-06-01T00:00:00.000Z'),
+        }),
+      ).rejects.toThrow(new BadRequestException('结束日期不能早于开始日期'));
+
+      // startDate > existing endDate
+      projectFindUniqueMock.mockResolvedValueOnce(
+        makeProjectRecord({
+          startDate: new Date('2026-06-10T00:00:00.000Z'),
+          endDate: new Date('2026-06-20T00:00:00.000Z'),
+        }),
+      );
+      await expect(
+        service.update('p-1', {
+          startDate: new Date('2026-06-25T00:00:00.000Z'),
+        }),
+      ).rejects.toThrow(new BadRequestException('结束日期不能早于开始日期'));
+      expect(projectUpdateMock).not.toHaveBeenCalled();
+
+      // Same-day boundary allowed
+      const sameDay = new Date('2026-06-10T00:00:00.000Z');
+      projectFindUniqueMock.mockResolvedValueOnce(
+        makeProjectRecord({ startDate: null, endDate: null }),
+      );
+      projectUpdateMock.mockResolvedValueOnce(
+        makeProjectRecord({ startDate: sameDay, endDate: sameDay }),
+      );
+      const sameDayRes = await service.update('p-1', {
+        startDate: sameDay,
+        endDate: sameDay,
+      });
+      expect(sameDayRes.startDate).toEqual(sameDay);
+      expect(sameDayRes.endDate).toEqual(sameDay);
+
+      // Clearing startDate to null is allowed
+      projectFindUniqueMock.mockResolvedValueOnce(
+        makeProjectRecord({
+          startDate: new Date('2026-06-10T00:00:00.000Z'),
+          endDate: new Date('2026-06-20T00:00:00.000Z'),
+        }),
+      );
+      projectUpdateMock.mockResolvedValueOnce(
+        makeProjectRecord({ startDate: null }),
+      );
+      const cleared = await service.update('p-1', { startDate: null });
+      expect(cleared.startDate).toBeNull();
+    });
+  });
+
+  describe('gantt', () => {
+    it('throws NotFoundException when project does not exist', async () => {
+      projectFindUniqueMock.mockResolvedValue(null);
+
+      await expect(service.gantt('missing')).rejects.toThrow(
+        new NotFoundException('项目不存在'),
+      );
+    });
+
+    it('returns project, milestones, and tasks with progress (excluding closed) and overdue flags', async () => {
+      const pastStart = new Date('2020-01-01T00:00:00.000Z');
+      const pastDue = new Date('2020-01-10T00:00:00.000Z');
+      const futureStart = new Date('2099-01-01T00:00:00.000Z');
+      const futureDue = new Date('2099-02-01T00:00:00.000Z');
+      const createdAt = new Date('2026-01-01T00:00:00.000Z');
+
+      projectFindUniqueMock.mockResolvedValue({
+        id: 'p-1',
+        name: '甘特图项目',
+        startDate: pastStart,
+        endDate: futureDue,
+        status: 'active' as ProjectStatus,
+        milestones: [
+          {
+            id: 'm-1',
+            name: 'M1',
+            startDate: pastStart,
+            dueDate: pastDue,
+            sortOrder: 0,
+          },
+          {
+            id: 'm-2',
+            name: 'M2',
+            startDate: pastStart,
+            dueDate: pastDue,
+            sortOrder: 1,
+          },
+        ],
+        tasks: [
+          {
+            id: 't-done',
+            projectId: 'p-1',
+            parentId: null,
+            milestoneId: 'm-1',
+            title: '已完成任务',
+            description: '',
+            status: 'done' as TaskStatus,
+            priority: 'mid',
+            startDate: pastStart,
+            dueDate: pastDue,
+            progress: 0,
+            sortOrder: 0,
+            createdAt,
+            assignee: { id: 'u-1', username: 'alice' },
+          },
+          {
+            id: 't-todo',
+            projectId: 'p-1',
+            parentId: 't-done',
+            milestoneId: 'm-1',
+            title: '逾期任务',
+            description: 'subtask',
+            status: 'todo' as TaskStatus,
+            priority: 'high',
+            startDate: pastStart,
+            dueDate: pastDue,
+            progress: 0,
+            sortOrder: 1,
+            createdAt,
+            assignee: null,
+          },
+          {
+            id: 't-closed',
+            projectId: 'p-1',
+            parentId: null,
+            milestoneId: 'm-1',
+            title: '已关闭任务',
+            description: '',
+            status: 'closed' as TaskStatus,
+            priority: 'low',
+            startDate: pastStart,
+            dueDate: pastDue,
+            progress: 0,
+            sortOrder: 2,
+            createdAt,
+            assignee: null,
+          },
+          {
+            id: 't-m2-done',
+            projectId: 'p-1',
+            parentId: null,
+            milestoneId: 'm-2',
+            title: 'M2 已完成',
+            description: '',
+            status: 'done' as TaskStatus,
+            priority: 'mid',
+            startDate: futureStart,
+            dueDate: futureDue,
+            progress: 0,
+            sortOrder: 3,
+            createdAt,
+            assignee: null,
+          },
+          {
+            id: 't-future',
+            projectId: 'p-1',
+            parentId: null,
+            milestoneId: null,
+            title: '未来任务',
+            description: '',
+            status: 'doing' as TaskStatus,
+            priority: 'urgent',
+            startDate: futureStart,
+            dueDate: futureDue,
+            progress: 30,
+            sortOrder: 4,
+            createdAt,
+            assignee: { id: 'u-2', username: 'bob' },
+          },
+        ],
+      });
+
+      const res = await service.gantt('p-1');
+
+      expect(res.project).toEqual({
+        id: 'p-1',
+        name: '甘特图项目',
+        startDate: pastStart,
+        endDate: futureDue,
+        status: 'active',
+        progress: 75,
+      });
+      expect(res.milestones).toEqual([
+        {
+          id: 'm-1',
+          name: 'M1',
+          startDate: pastStart,
+          dueDate: pastDue,
+          sortOrder: 0,
+          progress: 50,
+          overdue: true,
+          isOverdue: true,
+          taskCount: 2,
+        },
+        {
+          id: 'm-2',
+          name: 'M2',
+          startDate: pastStart,
+          dueDate: pastDue,
+          sortOrder: 1,
+          progress: 100,
+          overdue: false,
+          isOverdue: false,
+          taskCount: 1,
+        },
+      ]);
+      expect(res.tasks).toEqual([
+        expect.objectContaining({
+          id: 't-done',
+          progress: 100,
+          overdue: false,
+          isOverdue: false,
+          assignee: { id: 'u-1', username: 'alice' },
+        }),
+        expect.objectContaining({
+          id: 't-todo',
+          parentId: 't-done',
+          progress: 0,
+          overdue: true,
+          isOverdue: true,
+        }),
+        expect.objectContaining({
+          id: 't-closed',
+          progress: 0,
+          overdue: false,
+          isOverdue: false,
+        }),
+        expect.objectContaining({
+          id: 't-m2-done',
+          progress: 100,
+          overdue: false,
+          isOverdue: false,
+        }),
+        expect.objectContaining({
+          id: 't-future',
+          progress: 30,
+          overdue: false,
+          isOverdue: false,
+        }),
+      ]);
+    });
+
+    it('computes project progress directly from open tasks when no milestones exist', async () => {
+      projectFindUniqueMock.mockResolvedValue({
+        id: 'p-2',
+        name: '无里程碑项目',
+        startDate: null,
+        endDate: null,
+        status: 'planning' as ProjectStatus,
+        milestones: [],
+        tasks: [
+          {
+            id: 't-1',
+            projectId: 'p-2',
+            parentId: null,
+            milestoneId: null,
+            title: 'T1',
+            description: '',
+            status: 'done' as TaskStatus,
+            priority: 'mid',
+            startDate: null,
+            dueDate: null,
+            progress: 0,
+            sortOrder: 0,
+            createdAt: new Date('2026-01-01T00:00:00.000Z'),
+            assignee: null,
+          },
+          {
+            id: 't-2',
+            projectId: 'p-2',
+            parentId: null,
+            milestoneId: null,
+            title: 'T2',
+            description: '',
+            status: 'todo' as TaskStatus,
+            priority: 'mid',
+            startDate: null,
+            dueDate: null,
+            progress: 0,
+            sortOrder: 1,
+            createdAt: new Date('2026-01-01T00:00:00.000Z'),
+            assignee: null,
+          },
+          {
+            id: 't-3',
+            projectId: 'p-2',
+            parentId: null,
+            milestoneId: null,
+            title: 'T3',
+            description: '',
+            status: 'closed' as TaskStatus,
+            priority: 'mid',
+            startDate: null,
+            dueDate: null,
+            progress: 0,
+            sortOrder: 2,
+            createdAt: new Date('2026-01-01T00:00:00.000Z'),
+            assignee: null,
+          },
+        ],
+      });
+
+      const res = await service.gantt('p-2');
+      expect(res.project.progress).toBe(50);
+      expect(res.milestones).toEqual([]);
+      expect(res.tasks).toHaveLength(3);
+    });
   });
 
   describe('changeStatus and assertProjectTransition', () => {

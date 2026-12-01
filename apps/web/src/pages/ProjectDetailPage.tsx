@@ -1,6 +1,6 @@
 import { GithubOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, Card, DatePicker, Descriptions, Form, Input, Modal, Popconfirm, Progress, Select, Space, Table, Tabs, Tag, Typography, message } from 'antd';
+import { Button, Card, DatePicker, Descriptions, Divider, Form, Input, Modal, Popconfirm, Progress, Select, Space, Table, Tabs, Tag, Typography, message } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
@@ -14,6 +14,9 @@ import {
   type ProjectStatus,
 } from '../api/projects';
 import { usersApi } from '../api/users';
+import { AttachmentPanel } from '../components/AttachmentPanel';
+import { GanttChart } from '../components/GanttChart';
+import { LocalDocsPanel } from '../components/MarkdownEditor';
 import { MilestonesTab } from './MilestonesTab';
 import { ProjectDocs } from './ProjectDocs';
 import { ProjectReadme } from './ProjectReadme';
@@ -34,6 +37,7 @@ export function ProjectDetailPage() {
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: ['project', id] });
     void queryClient.invalidateQueries({ queryKey: ['projects'] });
+    void queryClient.invalidateQueries({ queryKey: ['gantt', id] });
   };
   const statusMut = useMutation({
     mutationFn: (status: ProjectStatus) => projectsApi.changeStatus(id, status),
@@ -100,10 +104,66 @@ export function ProjectDetailPage() {
             ),
           },
           { key: 'milestones', label: '里程碑', children: <MilestonesTab projectId={id} isOwner={isOwner} /> },
-          { key: 'docs', label: '文档', children: <ProjectDocs projectId={id} githubRepo={p.githubRepo} /> },
-          { key: 'overview', label: '概览', children: <Overview progress={p.progress} overdue={p.overdue} description={p.description} endDate={p.endDate} memberCount={p.members.length} /> },
+          { key: 'gantt', label: '甘特图', children: <GanttChart projectId={id} /> },
+          {
+            key: 'local-docs',
+            label: '站内文档',
+            children: (
+              <LocalDocsPanel
+                projectId={id}
+                canWrite={canEditTasks}
+                isProjectOwner={isOwner}
+                renderDocFooter={(doc) => (
+                  <>
+                    <Divider style={{ margin: '0 0 16px' }} />
+                    <AttachmentPanel
+                      entityType="document"
+                      entityId={doc.id}
+                      canUpload={canEditTasks}
+                      canDelete={isOwner ? () => true : undefined}
+                    />
+                  </>
+                )}
+              />
+            ),
+          },
+          { key: 'docs', label: 'GitHub 文档', children: <ProjectDocs projectId={id} githubRepo={p.githubRepo} /> },
+          {
+            key: 'overview',
+            label: '概览',
+            children: (
+              <Overview
+                projectId={id}
+                progress={p.progress}
+                overdue={p.overdue}
+                description={p.description}
+                startDate={p.startDate}
+                endDate={p.endDate}
+                memberCount={p.members.length}
+                canUpload={canEditTasks}
+                isOwner={isOwner}
+              />
+            ),
+          },
           { key: 'members', label: '成员', children: <MembersTab projectId={id} members={p.members} isOwner={isOwner} onChanged={invalidate} /> },
-          ...(isOwner ? [{ key: 'settings', label: '设置', children: <SettingsTab projectId={id} name={p.name} description={p.description} endDate={p.endDate} onSaved={invalidate} /> }] : []),
+          ...(isOwner
+            ? [
+                {
+                  key: 'settings',
+                  label: '设置',
+                  children: (
+                    <SettingsTab
+                      projectId={id}
+                      name={p.name}
+                      description={p.description}
+                      startDate={p.startDate}
+                      endDate={p.endDate}
+                      onSaved={invalidate}
+                    />
+                  ),
+                },
+              ]
+            : []),
         ]}
       />
       <GithubLinkModal
@@ -165,15 +225,33 @@ function GithubLinkModal(props: {
   );
 }
 
-function Overview(props: { progress: number; overdue: boolean; description: string; endDate: string | null; memberCount: number }) {
+function Overview(props: {
+  projectId: string;
+  progress: number;
+  overdue: boolean;
+  description: string;
+  startDate: string | null;
+  endDate: string | null;
+  memberCount: number;
+  canUpload: boolean;
+  isOwner: boolean;
+}) {
   return (
     <Card>
       <Progress percent={props.progress} status={props.overdue ? 'exception' : 'normal'} style={{ maxWidth: 360, marginBottom: 16 }} />
       <Descriptions column={1} size="small">
         <Descriptions.Item label="描述">{props.description || '—'}</Descriptions.Item>
+        <Descriptions.Item label="开始">{props.startDate ? dayjs(props.startDate).format('YYYY-MM-DD') : '—'}</Descriptions.Item>
         <Descriptions.Item label="截止">{props.endDate ? dayjs(props.endDate).format('YYYY-MM-DD') : '—'}</Descriptions.Item>
         <Descriptions.Item label="成员数">{props.memberCount}</Descriptions.Item>
       </Descriptions>
+      <Divider style={{ margin: '16px 0' }} />
+      <AttachmentPanel
+        entityType="project"
+        entityId={props.projectId}
+        canUpload={props.canUpload}
+        canDelete={props.isOwner ? () => true : undefined}
+      />
     </Card>
   );
 }
@@ -271,9 +349,17 @@ function MembersTab(props: {
   );
 }
 
-function SettingsTab(props: { projectId: string; name: string; description: string; endDate: string | null; onSaved: () => void }) {
+function SettingsTab(props: {
+  projectId: string;
+  name: string;
+  description: string;
+  startDate: string | null;
+  endDate: string | null;
+  onSaved: () => void;
+}) {
   const updateMut = useMutation({
-    mutationFn: (v: { name: string; description?: string; endDate?: string | null }) => projectsApi.update(props.projectId, v),
+    mutationFn: (v: { name: string; description?: string; startDate?: string | null; endDate?: string | null }) =>
+      projectsApi.update(props.projectId, v),
     onSuccess: () => {
       message.success('已保存');
       props.onSaved();
@@ -284,9 +370,19 @@ function SettingsTab(props: { projectId: string; name: string; description: stri
     <Card style={{ maxWidth: 560 }}>
       <Form
         layout="vertical"
-        initialValues={{ name: props.name, description: props.description, endDate: props.endDate ? dayjs(props.endDate) : undefined }}
-        onFinish={(v: { name: string; description?: string; endDate?: dayjs.Dayjs }) =>
-          updateMut.mutate({ name: v.name, description: v.description, endDate: v.endDate ? v.endDate.format('YYYY-MM-DD') : null })
+        initialValues={{
+          name: props.name,
+          description: props.description,
+          startDate: props.startDate ? dayjs(props.startDate) : undefined,
+          endDate: props.endDate ? dayjs(props.endDate) : undefined,
+        }}
+        onFinish={(v: { name: string; description?: string; startDate?: dayjs.Dayjs; endDate?: dayjs.Dayjs }) =>
+          updateMut.mutate({
+            name: v.name,
+            description: v.description,
+            startDate: v.startDate ? v.startDate.format('YYYY-MM-DD') : null,
+            endDate: v.endDate ? v.endDate.format('YYYY-MM-DD') : null,
+          })
         }
       >
         <Form.Item name="name" label="项目名称" rules={[{ required: true, max: 100 }]}>
@@ -295,7 +391,25 @@ function SettingsTab(props: { projectId: string; name: string; description: stri
         <Form.Item name="description" label="描述">
           <Input.TextArea rows={4} maxLength={2000} />
         </Form.Item>
-        <Form.Item name="endDate" label="截止日期">
+        <Form.Item name="startDate" label="开始日期">
+          <DatePicker style={{ width: '100%' }} />
+        </Form.Item>
+        <Form.Item
+          name="endDate"
+          label="截止日期"
+          dependencies={['startDate']}
+          rules={[
+            ({ getFieldValue }) => ({
+              validator(_, value?: dayjs.Dayjs) {
+                const start = getFieldValue('startDate') as dayjs.Dayjs | undefined;
+                if (!start || !value || !value.isBefore(start, 'day')) {
+                  return Promise.resolve();
+                }
+                return Promise.reject(new Error('截止日期不能早于开始日期'));
+              },
+            }),
+          ]}
+        >
           <DatePicker style={{ width: '100%' }} />
         </Form.Item>
         <Button type="primary" htmlType="submit" loading={updateMut.isPending}>

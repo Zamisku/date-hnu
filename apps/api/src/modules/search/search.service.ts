@@ -20,6 +20,14 @@ export class SearchService {
     const projectWhere: Prisma.ProjectWhereInput = viewAll
       ? {}
       : { members: { some: { userId } } };
+    const documentAccessWhere: Prisma.DocumentWhereInput = viewAll
+      ? {}
+      : {
+          OR: [
+            { projectId: null },
+            { project: { members: { some: { userId } } } },
+          ],
+        };
 
     const [
       users,
@@ -28,7 +36,8 @@ export class SearchService {
       announcements,
       personalTasks,
       messages,
-      documents,
+      githubDocuments,
+      localDocuments,
     ] = await Promise.all([
       this.prisma.user.findMany({
         where: {
@@ -74,13 +83,16 @@ export class SearchService {
       this.prisma.message.findMany({
         where: {
           body: contains,
-          conversation: { OR: [{ userLowId: userId }, { userHighId: userId }] },
+          conversation: { members: { some: { userId } } },
         },
         select: {
           body: true,
           conversationId: true,
+          sender: { select: { id: true, username: true } },
           conversation: {
             select: {
+              type: true,
+              name: true,
               userLow: { select: { id: true, username: true } },
               userHigh: { select: { id: true, username: true } },
             },
@@ -101,13 +113,34 @@ export class SearchService {
         take: TAKE,
         orderBy: { name: 'asc' },
       }),
+      this.prisma.document.findMany({
+        where: {
+          AND: [
+            documentAccessWhere,
+            { OR: [{ title: contains }, { content: contains }] },
+          ],
+        },
+        select: { id: true, title: true, projectId: true },
+        take: TAKE,
+        orderBy: { updatedAt: 'desc' },
+      }),
     ]);
 
     const approvals = permissions.has('approval.submit')
       ? await this.prisma.approval.findMany({
           where: {
             title: contains,
-            OR: [{ applicantId: userId }, { approverId: userId }],
+            OR: [
+              { applicantId: userId },
+              { approverId: userId },
+              {
+                steps: {
+                  some: {
+                    assignees: { some: { userId } },
+                  },
+                },
+              },
+            ],
           },
           select: { id: true, title: true },
           take: TAKE,
@@ -135,17 +168,23 @@ export class SearchService {
       reports,
       personalTasks,
       messages: messages.map((row) => {
-        const other =
-          row.conversation.userLow.id === userId
-            ? row.conversation.userHigh
-            : row.conversation.userLow;
+        let username = row.sender?.username ?? '群聊';
+        if (row.conversation.type === 'group') {
+          username = row.conversation.name || row.sender?.username || '群聊';
+        } else if (row.conversation.userLow && row.conversation.userHigh) {
+          const other =
+            row.conversation.userLow.id === userId
+              ? row.conversation.userHigh
+              : row.conversation.userLow;
+          username = other.username;
+        }
         return {
           conversationId: row.conversationId,
-          username: other.username,
+          username,
           body: row.body.length > 80 ? `${row.body.slice(0, 80)}…` : row.body,
         };
       }),
-      documents,
+      documents: [...githubDocuments, ...localDocuments],
     };
   }
 

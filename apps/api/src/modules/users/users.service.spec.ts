@@ -7,6 +7,7 @@ import { Test } from '@nestjs/testing';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { RealtimeService } from '../realtime/realtime.service';
 import { UsersService } from './users.service';
 
 const mockHash = jest.fn<Promise<string>, [string]>();
@@ -64,6 +65,7 @@ describe('UsersService', () => {
     Promise<unknown>,
     [string | null, string, string, string, string]
   >;
+  let disconnectUserMock: jest.Mock<void, [string]>;
 
   beforeEach(async () => {
     mockHash.mockReset();
@@ -82,6 +84,7 @@ describe('UsersService', () => {
       Promise<unknown>,
       [string | null, string, string, string, string]
     >();
+    disconnectUserMock = jest.fn<void, [string]>();
 
     const moduleRef = await Test.createTestingModule({
       providers: [
@@ -108,6 +111,10 @@ describe('UsersService', () => {
         {
           provide: AuditService,
           useValue: { write: auditWriteMock },
+        },
+        {
+          provide: RealtimeService,
+          useValue: { disconnectUser: disconnectUserMock },
         },
       ],
     }).compile();
@@ -428,6 +435,7 @@ describe('UsersService', () => {
         where: { userId: 'u-2', revokedAt: null },
         data: { revokedAt: expect.any(Date) as Date },
       });
+      expect(disconnectUserMock).toHaveBeenCalledWith('u-2');
     });
 
     it('writes audit log without revoking tokens when re-enabling user', async () => {
@@ -451,6 +459,7 @@ describe('UsersService', () => {
         '启用了用户 bob',
       );
       expect(refreshUpdateManyMock).not.toHaveBeenCalled();
+      expect(disconnectUserMock).not.toHaveBeenCalled();
     });
 
     it('skips audit and token revocation on non-status patch when status is undefined', async () => {

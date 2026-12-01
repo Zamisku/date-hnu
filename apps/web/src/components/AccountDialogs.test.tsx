@@ -6,6 +6,7 @@ import { AxiosError, AxiosHeaders } from 'axios';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { authApi } from '../api/auth';
 import { tokenStore, type PublicUser } from '../api/client';
+import { notificationsApi, type EmailPreferences } from '../api/notifications';
 import { usersApi } from '../api/users';
 import { useAuth } from '../store/auth';
 import { shellTheme } from '../theme';
@@ -165,6 +166,124 @@ describe('AccountDialogs', () => {
 
       await user.click(document.querySelector<HTMLButtonElement>('button[aria-label="关闭"]')!);
       expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('loads and updates email notification preferences and hides admin SMTP section without user.manage', async () => {
+      const user = setupFastUser();
+      const defaultPrefs: EmailPreferences = {
+        enabled: true,
+        taskAssigned: true,
+        approvalPending: true,
+        approvalResult: true,
+        overdueReminder: true,
+        reportReceived: true,
+        announcement: true,
+      };
+      const getPrefsSpy = vi
+        .spyOn(notificationsApi, 'getEmailPreferences')
+        .mockResolvedValueOnce(defaultPrefs);
+      const updatePrefsSpy = vi
+        .spyOn(notificationsApi, 'updateEmailPreferences')
+        .mockResolvedValueOnce({ ...defaultPrefs, taskAssigned: false })
+        .mockResolvedValueOnce({ ...defaultPrefs, taskAssigned: false, enabled: false });
+      const getStatusSpy = vi.spyOn(notificationsApi, 'getEmailStatus');
+
+      renderWithTheme(<ProfileDialog open onClose={vi.fn()} />);
+
+      await user.click(screen.getByRole('tab', { name: '邮件通知' }));
+
+      const enabledSwitch = await screen.findByRole('switch', { name: '启用邮件通知' });
+      const taskSwitch = screen.getByRole('switch', { name: '任务指派与更新' });
+      expect(getPrefsSpy).toHaveBeenCalledTimes(1);
+      expect(getStatusSpy).not.toHaveBeenCalled();
+      expect(screen.queryByText('SMTP 邮件服务（管理员）')).not.toBeInTheDocument();
+      expect(enabledSwitch).toBeChecked();
+      expect(taskSwitch).toBeChecked();
+
+      await user.click(taskSwitch);
+      await waitFor(() => {
+        expect(updatePrefsSpy).toHaveBeenCalledWith({ taskAssigned: false });
+      });
+      expect(taskSwitch).not.toBeChecked();
+      expect(message.success).toHaveBeenCalledWith('邮件偏好已更新');
+
+      await user.click(enabledSwitch);
+      await waitFor(() => {
+        expect(updatePrefsSpy).toHaveBeenCalledWith({ enabled: false });
+      });
+      expect(enabledSwitch).not.toBeChecked();
+      expect(taskSwitch).toBeDisabled();
+    });
+
+    it('shows SMTP status and test email result (including skipped reason) for user.manage admins', async () => {
+      const user = setupFastUser();
+      useAuth.setState({ user: makeUser({ permissions: ['user.manage'] }), ready: true });
+      vi.spyOn(notificationsApi, 'getEmailPreferences').mockResolvedValueOnce({
+        enabled: true,
+        taskAssigned: true,
+        approvalPending: true,
+        approvalResult: true,
+        overdueReminder: true,
+        reportReceived: true,
+        announcement: true,
+      });
+      const statusSpy = vi
+        .spyOn(notificationsApi, 'getEmailStatus')
+        .mockResolvedValueOnce({ configured: false });
+      const testSpy = vi
+        .spyOn(notificationsApi, 'testEmail')
+        .mockResolvedValueOnce({ sent: false, skipped: true, reason: 'SMTP not configured' });
+
+      renderWithTheme(<ProfileDialog open onClose={vi.fn()} />);
+
+      await user.click(screen.getByRole('tab', { name: '邮件通知' }));
+
+      expect(await screen.findByText('SMTP 邮件服务（管理员）')).toBeInTheDocument();
+      expect(await screen.findByText('未配置')).toBeInTheDocument();
+      expect(statusSpy).toHaveBeenCalledTimes(1);
+
+      await user.click(screen.getByRole('button', { name: '发送测试邮件' }));
+      await waitFor(() => {
+        expect(testSpy).toHaveBeenCalledWith('');
+      });
+      expect(await screen.findByText('已跳过发送：SMTP not configured')).toBeInTheDocument();
+    });
+
+    it('shows configured SMTP host/from and sends test email to specified recipient', async () => {
+      const user = setupFastUser();
+      useAuth.setState({ user: makeUser({ permissions: ['user.manage'] }), ready: true });
+      vi.spyOn(notificationsApi, 'getEmailPreferences').mockResolvedValueOnce({
+        enabled: true,
+        taskAssigned: true,
+        approvalPending: true,
+        approvalResult: true,
+        overdueReminder: true,
+        reportReceived: true,
+        announcement: true,
+      });
+      vi.spyOn(notificationsApi, 'getEmailStatus').mockResolvedValueOnce({
+        configured: true,
+        host: 'smtp.lab.org',
+        from: 'noreply@lab.org',
+      });
+      const testSpy = vi
+        .spyOn(notificationsApi, 'testEmail')
+        .mockResolvedValueOnce({ sent: true });
+
+      renderWithTheme(<ProfileDialog open onClose={vi.fn()} />);
+      await user.click(screen.getByRole('tab', { name: '邮件通知' }));
+
+      expect(await screen.findByText('已配置')).toBeInTheDocument();
+      expect(screen.getByText(/smtp\.lab\.org/)).toBeInTheDocument();
+      expect(screen.getByText(/noreply@lab\.org/)).toBeInTheDocument();
+
+      await user.type(screen.getByLabelText('测试收件邮箱'), 'admin@lab.org');
+      await user.click(screen.getByRole('button', { name: '发送测试邮件' }));
+
+      await waitFor(() => {
+        expect(testSpy).toHaveBeenCalledWith('admin@lab.org');
+      });
+      expect(await screen.findByText('测试邮件已发送')).toBeInTheDocument();
     });
   });
 

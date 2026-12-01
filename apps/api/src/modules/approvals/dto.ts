@@ -1,15 +1,47 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { ApprovalType } from '@prisma/client';
+import { ApprovalStepMode, ApprovalType } from '@prisma/client';
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
   IsDate,
   IsEnum,
+  IsIn,
+  IsObject,
   IsOptional,
   IsString,
   IsUUID,
   MaxLength,
   MinLength,
+  ValidateNested,
 } from 'class-validator';
+
+export const ADD_SIGN_POSITIONS = ['before', 'after', 'parallel'] as const;
+export type AddSignPosition = (typeof ADD_SIGN_POSITIONS)[number];
+
+export class CreateApprovalStepDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  name?: string;
+
+  @ApiPropertyOptional({
+    enum: ApprovalStepMode,
+    default: ApprovalStepMode.single,
+  })
+  @IsOptional()
+  @IsEnum(ApprovalStepMode)
+  mode?: ApprovalStepMode;
+
+  @ApiProperty({ type: [String] })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(20)
+  @IsUUID(undefined, { each: true })
+  approverIds!: string[];
+}
 
 export class CreateApprovalDto {
   @ApiProperty({ enum: ApprovalType })
@@ -40,9 +72,20 @@ export class CreateApprovalDto {
   @IsDate()
   endDate?: Date;
 
-  @ApiProperty()
+  @ApiPropertyOptional()
+  @IsOptional()
   @IsUUID()
-  approverId!: string;
+  approverId?: string;
+
+  @ApiPropertyOptional({ type: [CreateApprovalStepDto] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(20)
+  @IsObject({ each: true })
+  @ValidateNested({ each: true })
+  @Type(() => CreateApprovalStepDto)
+  steps?: CreateApprovalStepDto[];
 }
 
 export class ApproveDto {
@@ -59,4 +102,46 @@ export class RejectDto {
   @MinLength(1)
   @MaxLength(500)
   comment!: string;
+}
+
+export class AddSignDto {
+  @ApiProperty({ enum: ADD_SIGN_POSITIONS })
+  @IsIn(ADD_SIGN_POSITIONS)
+  position!: AddSignPosition;
+
+  @ApiProperty({ type: [String] })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(20)
+  @IsUUID(undefined, { each: true })
+  approverIds!: string[];
+
+  @ApiPropertyOptional({ enum: ApprovalStepMode })
+  @IsOptional()
+  @IsEnum(ApprovalStepMode)
+  mode?: ApprovalStepMode;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  name?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  comment?: string;
+}
+
+export class DelegateDto {
+  @ApiProperty()
+  @IsUUID()
+  targetUserId!: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  comment?: string;
 }

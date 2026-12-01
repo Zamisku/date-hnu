@@ -17,7 +17,12 @@ import { PERMISSIONS_KEY } from '../../common/decorators/permissions.decorator';
 import { PROJECT_ROLES_KEY } from '../../common/decorators/project-roles.decorator';
 import { ConversationsController } from './conversations.controller';
 import { ConversationsService } from './conversations.service';
-import { OpenConversationDto, SendMessageDto } from './dto';
+import {
+  AddConversationMembersDto,
+  CreateGroupConversationDto,
+  OpenConversationDto,
+  SendMessageDto,
+} from './dto';
 
 function getMethod(proto: object, name: string): object {
   return Object.getOwnPropertyDescriptor(proto, name)?.value as object;
@@ -70,8 +75,18 @@ describe('ConversationsController', () => {
   let controller: ConversationsController;
   let listMock: jest.Mock<Promise<unknown[]>, [string]>;
   let openMock: jest.Mock<Promise<unknown>, [string, string]>;
+  let createGroupMock: jest.Mock<
+    Promise<unknown>,
+    [string, CreateGroupConversationDto]
+  >;
   let messagesMock: jest.Mock<Promise<unknown[]>, [string, string]>;
   let sendMock: jest.Mock<Promise<unknown>, [string, string, string]>;
+  let markReadMock: jest.Mock<Promise<{ ok: boolean }>, [string, string]>;
+  let addMembersMock: jest.Mock<Promise<unknown>, [string, string, string[]]>;
+  let removeMemberMock: jest.Mock<
+    Promise<{ ok: boolean }>,
+    [string, string, string]
+  >;
 
   const validUuid = '11111111-1111-4111-8111-111111111111';
   const validPeerUuid = '22222222-2222-4222-8222-222222222222';
@@ -80,8 +95,18 @@ describe('ConversationsController', () => {
   beforeEach(async () => {
     listMock = jest.fn<Promise<unknown[]>, [string]>();
     openMock = jest.fn<Promise<unknown>, [string, string]>();
+    createGroupMock = jest.fn<
+      Promise<unknown>,
+      [string, CreateGroupConversationDto]
+    >();
     messagesMock = jest.fn<Promise<unknown[]>, [string, string]>();
     sendMock = jest.fn<Promise<unknown>, [string, string, string]>();
+    markReadMock = jest.fn<Promise<{ ok: boolean }>, [string, string]>();
+    addMembersMock = jest.fn<Promise<unknown>, [string, string, string[]]>();
+    removeMemberMock = jest.fn<
+      Promise<{ ok: boolean }>,
+      [string, string, string]
+    >();
 
     const moduleRef = await Test.createTestingModule({
       controllers: [ConversationsController],
@@ -91,8 +116,12 @@ describe('ConversationsController', () => {
           useValue: {
             list: listMock,
             open: openMock,
+            createGroup: createGroupMock,
             messages: messagesMock,
             send: sendMock,
+            markRead: markReadMock,
+            addMembers: addMembersMock,
+            removeMember: removeMemberMock,
           },
         },
       ],
@@ -102,7 +131,7 @@ describe('ConversationsController', () => {
   });
 
   describe('metadata and guards', () => {
-    it('configures route prefix, jwt-only guard, and endpoint paths/methods', () => {
+    it('configures route prefix, jwt-only guard, and all endpoint paths/methods', () => {
       expect(Reflect.getMetadata(PATH_METADATA, ConversationsController)).toBe(
         'conversations',
       );
@@ -113,8 +142,12 @@ describe('ConversationsController', () => {
       const expected: Array<[string, string, RequestMethod]> = [
         ['list', '/', RequestMethod.GET],
         ['open', '/', RequestMethod.POST],
+        ['createGroup', 'group', RequestMethod.POST],
         ['messages', ':id/messages', RequestMethod.GET],
         ['send', ':id/messages', RequestMethod.POST],
+        ['markRead', ':id/read', RequestMethod.POST],
+        ['addMembers', ':id/members', RequestMethod.POST],
+        ['removeMember', ':id/members/:userId', RequestMethod.DELETE],
       ];
 
       for (const [handler, path, method] of expected) {
@@ -128,18 +161,25 @@ describe('ConversationsController', () => {
   });
 
   describe('delegation', () => {
-    it('delegates list, open, messages, and send to ConversationsService', async () => {
-      listMock.mockResolvedValue([{ id: validUuid, unread: 1 }]);
+    it('delegates all conversation endpoints to ConversationsService', async () => {
+      listMock.mockResolvedValue([{ id: validUuid, unreadCount: 1 }]);
       await expect(controller.list(currentUser)).resolves.toEqual([
-        { id: validUuid, unread: 1 },
+        { id: validUuid, unreadCount: 1 },
       ]);
       expect(listMock).toHaveBeenCalledWith('u-1');
 
-      openMock.mockResolvedValue({ id: validUuid, unread: 0 });
+      openMock.mockResolvedValue({ id: validUuid, unreadCount: 0 });
       await expect(
         controller.open(currentUser, { userId: validPeerUuid }),
-      ).resolves.toEqual({ id: validUuid, unread: 0 });
+      ).resolves.toEqual({ id: validUuid, unreadCount: 0 });
       expect(openMock).toHaveBeenCalledWith('u-1', validPeerUuid);
+
+      const groupDto = { name: '讨论组', memberIds: [validPeerUuid] };
+      createGroupMock.mockResolvedValue({ id: validUuid, type: 'group' });
+      await expect(
+        controller.createGroup(currentUser, groupDto),
+      ).resolves.toEqual({ id: validUuid, type: 'group' });
+      expect(createGroupMock).toHaveBeenCalledWith('u-1', groupDto);
 
       messagesMock.mockResolvedValue([{ id: 'm-1', body: 'hi' }]);
       await expect(
@@ -152,6 +192,32 @@ describe('ConversationsController', () => {
         controller.send(validUuid, currentUser, { body: 'hello' }),
       ).resolves.toEqual({ id: 'm-2', body: 'hello' });
       expect(sendMock).toHaveBeenCalledWith(validUuid, 'u-1', 'hello');
+
+      markReadMock.mockResolvedValue({ ok: true });
+      await expect(
+        controller.markRead(validUuid, currentUser),
+      ).resolves.toEqual({ ok: true });
+      expect(markReadMock).toHaveBeenCalledWith(validUuid, 'u-1');
+
+      addMembersMock.mockResolvedValue({ id: validUuid, members: [] });
+      await expect(
+        controller.addMembers(validUuid, currentUser, {
+          userIds: [validPeerUuid],
+        }),
+      ).resolves.toEqual({ id: validUuid, members: [] });
+      expect(addMembersMock).toHaveBeenCalledWith(validUuid, 'u-1', [
+        validPeerUuid,
+      ]);
+
+      removeMemberMock.mockResolvedValue({ ok: true });
+      await expect(
+        controller.removeMember(validUuid, validPeerUuid, currentUser),
+      ).resolves.toEqual({ ok: true });
+      expect(removeMemberMock).toHaveBeenCalledWith(
+        validUuid,
+        validPeerUuid,
+        'u-1',
+      );
 
       sendMock.mockRejectedValueOnce(new Error('forbidden'));
       await expect(
@@ -168,10 +234,14 @@ describe('ConversationsController', () => {
       transform: true,
     });
 
-    it('binds ParseUUIDPipe on messages and send :id params and rejects invalid UUIDs', async () => {
-      for (const handler of ['messages', 'send']) {
+    it('binds ParseUUIDPipe on all :id and :userId params and rejects invalid UUIDs', async () => {
+      for (const handler of ['messages', 'send', 'markRead', 'addMembers']) {
         expectParamParseUUIDPipe(ConversationsController, handler, ['id']);
       }
+      expectParamParseUUIDPipe(ConversationsController, 'removeMember', [
+        'id',
+        'userId',
+      ]);
 
       await expect(
         uuidPipe.transform(validUuid, { type: 'param', data: 'id' }),
@@ -205,6 +275,47 @@ describe('ConversationsController', () => {
       ).rejects.toThrow(BadRequestException);
     });
 
+    it('validates CreateGroupConversationDto (rejects blank name, empty memberIds, and extra props)', async () => {
+      const valid = await validateBody(pipe, CreateGroupConversationDto, {
+        name: '  项目讨论组  ',
+        memberIds: [validPeerUuid],
+      });
+      expect(valid).toBeInstanceOf(CreateGroupConversationDto);
+      expect(valid.name).toBe('项目讨论组');
+
+      await expect(
+        validateBody(pipe, CreateGroupConversationDto, {
+          name: '   ',
+          memberIds: [validPeerUuid],
+        }),
+      ).rejects.toThrow(BadRequestException);
+      await expect(
+        validateBody(pipe, CreateGroupConversationDto, {
+          name: 'x'.repeat(101),
+          memberIds: [validPeerUuid],
+        }),
+      ).rejects.toThrow(BadRequestException);
+      await expect(
+        validateBody(pipe, CreateGroupConversationDto, {
+          name: 'empty-members',
+          memberIds: [],
+        }),
+      ).rejects.toThrow(BadRequestException);
+      await expect(
+        validateBody(pipe, CreateGroupConversationDto, {
+          name: 'bad-member-id',
+          memberIds: ['not-a-uuid'],
+        }),
+      ).rejects.toThrow(BadRequestException);
+      await expect(
+        validateBody(pipe, CreateGroupConversationDto, {
+          name: 'extra-prop',
+          memberIds: [validPeerUuid],
+          unexpected: true,
+        }),
+      ).rejects.toThrow(BadRequestException);
+    });
+
     it('validates SendMessageDto boundaries and rejects invalid payloads', async () => {
       expect(
         await validateBody(pipe, SendMessageDto, { body: 'a' }),
@@ -230,6 +341,29 @@ describe('ConversationsController', () => {
       ).rejects.toThrow(BadRequestException);
       await expect(
         validateBody(pipe, SendMessageDto, { body: 'hi', extra: true }),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('validates AddConversationMembersDto', async () => {
+      expect(
+        await validateBody(pipe, AddConversationMembersDto, {
+          userIds: [validPeerUuid],
+        }),
+      ).toBeInstanceOf(AddConversationMembersDto);
+
+      await expect(
+        validateBody(pipe, AddConversationMembersDto, { userIds: [] }),
+      ).rejects.toThrow(BadRequestException);
+      await expect(
+        validateBody(pipe, AddConversationMembersDto, {
+          userIds: ['not-a-uuid'],
+        }),
+      ).rejects.toThrow(BadRequestException);
+      await expect(
+        validateBody(pipe, AddConversationMembersDto, {
+          userIds: [validPeerUuid],
+          extra: true,
+        }),
       ).rejects.toThrow(BadRequestException);
     });
   });

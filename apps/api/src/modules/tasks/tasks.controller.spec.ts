@@ -291,12 +291,14 @@ describe('TasksController', () => {
         title: 'Full task',
         description: 'D'.repeat(5000),
         priority: TaskPriority.urgent,
+        startDate: '2026-06-01',
         dueDate: '2026-07-01',
         assigneeId: validUserUuid,
         parentId: validUuid,
         milestoneId: validUuid,
       });
       expect(full).toBeInstanceOf(CreateTaskDto);
+      expect(full.startDate).toBeInstanceOf(Date);
       expect(full.dueDate).toBeInstanceOf(Date);
 
       await expect(
@@ -313,6 +315,12 @@ describe('TasksController', () => {
       ).rejects.toThrow(BadRequestException);
       await expect(
         validateBody(pipe, CreateTaskDto, { title: 'ok', priority: 'p0' }),
+      ).rejects.toThrow(BadRequestException);
+      await expect(
+        validateBody(pipe, CreateTaskDto, {
+          title: 'ok',
+          startDate: 'not-a-date',
+        }),
       ).rejects.toThrow(BadRequestException);
       await expect(
         validateBody(pipe, CreateTaskDto, {
@@ -343,25 +351,34 @@ describe('TasksController', () => {
       ).rejects.toThrow(BadRequestException);
     });
 
-    it('validates UpdateTaskDto including nullable assigneeId and milestoneId', async () => {
+    it('validates UpdateTaskDto including nullable dates, assigneeId, and milestoneId', async () => {
       const cleared = await validateBody(pipe, UpdateTaskDto, {
+        startDate: null,
+        dueDate: null,
         assigneeId: null,
         milestoneId: null,
       });
       expect(cleared).toBeInstanceOf(UpdateTaskDto);
+      expect(cleared.startDate).toBeNull();
+      expect(cleared.dueDate).toBeNull();
       expect(cleared.assigneeId).toBeNull();
       expect(cleared.milestoneId).toBeNull();
 
       const partial = await validateBody(pipe, UpdateTaskDto, {
         title: 'Edited',
         priority: 'mid',
+        startDate: '2026-08-01',
         dueDate: '2026-09-01',
         assigneeId: validUserUuid,
       });
+      expect(partial.startDate).toBeInstanceOf(Date);
       expect(partial.dueDate).toBeInstanceOf(Date);
 
       await expect(
         validateBody(pipe, UpdateTaskDto, { title: '' }),
+      ).rejects.toThrow(BadRequestException);
+      await expect(
+        validateBody(pipe, UpdateTaskDto, { startDate: 'invalid' }),
       ).rejects.toThrow(BadRequestException);
       await expect(
         validateBody(pipe, UpdateTaskDto, { dueDate: 'invalid' }),

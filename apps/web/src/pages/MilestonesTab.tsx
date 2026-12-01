@@ -20,11 +20,13 @@ export function MilestonesTab(props: { projectId: string; isOwner: boolean }) {
     void queryClient.invalidateQueries({ queryKey: ['project', props.projectId] });
     void queryClient.invalidateQueries({ queryKey: ['projects'] });
     void queryClient.invalidateQueries({ queryKey: ['tasks', props.projectId] });
+    void queryClient.invalidateQueries({ queryKey: ['gantt', props.projectId] });
   };
   const fail = (e: unknown) => message.error(errorMessage(e));
 
   const createMut = useMutation({
-    mutationFn: (input: { name: string; dueDate?: string }) => milestonesApi.create(props.projectId, input),
+    mutationFn: (input: { name: string; startDate?: string; dueDate?: string }) =>
+      milestonesApi.create(props.projectId, input),
     onSuccess: () => {
       message.success('里程碑已创建');
       setCreating(false);
@@ -33,8 +35,8 @@ export function MilestonesTab(props: { projectId: string; isOwner: boolean }) {
     onError: fail,
   });
   const updateMut = useMutation({
-    mutationFn: (v: { id: string; name: string; dueDate: string | null }) =>
-      milestonesApi.update(v.id, { name: v.name, dueDate: v.dueDate }),
+    mutationFn: (v: { id: string; name: string; startDate: string | null; dueDate: string | null }) =>
+      milestonesApi.update(v.id, { name: v.name, startDate: v.startDate, dueDate: v.dueDate }),
     onSuccess: () => {
       message.success('已保存');
       setEditing(null);
@@ -87,7 +89,10 @@ export function MilestonesTab(props: { projectId: string; isOwner: boolean }) {
               }
             >
               <Progress percent={m.progress} status={m.overdue ? 'exception' : undefined} style={{ maxWidth: 420 }} />
-              <Space style={{ marginTop: 8 }}>
+              <Space style={{ marginTop: 8 }} wrap>
+                {m.startDate && (
+                  <Typography.Text type="secondary">开始 {dayjs(m.startDate).format('YYYY-MM-DD')}</Typography.Text>
+                )}
                 <Typography.Text type={m.overdue ? 'danger' : 'secondary'}>
                   {m.dueDate ? `截止 ${dayjs(m.dueDate).format('YYYY-MM-DD')}` : '未设截止日期'}
                 </Typography.Text>
@@ -99,14 +104,38 @@ export function MilestonesTab(props: { projectId: string; isOwner: boolean }) {
       )}
 
       <Modal title="新建里程碑" open={creating} onCancel={() => setCreating(false)} footer={null} destroyOnHidden>
-        <Form<{ name: string; dueDate?: dayjs.Dayjs }>
+        <Form<{ name: string; startDate?: dayjs.Dayjs; dueDate?: dayjs.Dayjs }>
           layout="vertical"
-          onFinish={(v) => createMut.mutate({ name: v.name, dueDate: v.dueDate?.format('YYYY-MM-DD') })}
+          onFinish={(v) =>
+            createMut.mutate({
+              name: v.name,
+              startDate: v.startDate?.format('YYYY-MM-DD'),
+              dueDate: v.dueDate?.format('YYYY-MM-DD'),
+            })
+          }
         >
           <Form.Item name="name" label="名称" rules={[{ required: true, max: 100 }]}>
             <Input />
           </Form.Item>
-          <Form.Item name="dueDate" label="截止日期">
+          <Form.Item name="startDate" label="开始日期">
+            <DatePicker style={{ width: '100%' }} />
+          </Form.Item>
+          <Form.Item
+            name="dueDate"
+            label="截止日期"
+            dependencies={['startDate']}
+            rules={[
+              ({ getFieldValue }) => ({
+                validator(_, value?: dayjs.Dayjs) {
+                  const start = getFieldValue('startDate') as dayjs.Dayjs | undefined;
+                  if (!start || !value || !value.isBefore(start, 'day')) {
+                    return Promise.resolve();
+                  }
+                  return Promise.reject(new Error('截止日期不能早于开始日期'));
+                },
+              }),
+            ]}
+          >
             <DatePicker style={{ width: '100%' }} />
           </Form.Item>
           <Button type="primary" htmlType="submit" loading={createMut.isPending} block>
@@ -117,17 +146,44 @@ export function MilestonesTab(props: { projectId: string; isOwner: boolean }) {
 
       <Modal title="编辑里程碑" open={!!editing} onCancel={() => setEditing(null)} footer={null} destroyOnHidden>
         {editing && (
-          <Form<{ name: string; dueDate?: dayjs.Dayjs }>
+          <Form<{ name: string; startDate?: dayjs.Dayjs; dueDate?: dayjs.Dayjs }>
             layout="vertical"
-            initialValues={{ name: editing.name, dueDate: editing.dueDate ? dayjs(editing.dueDate) : undefined }}
+            initialValues={{
+              name: editing.name,
+              startDate: editing.startDate ? dayjs(editing.startDate) : undefined,
+              dueDate: editing.dueDate ? dayjs(editing.dueDate) : undefined,
+            }}
             onFinish={(v) =>
-              updateMut.mutate({ id: editing.id, name: v.name, dueDate: v.dueDate ? v.dueDate.format('YYYY-MM-DD') : null })
+              updateMut.mutate({
+                id: editing.id,
+                name: v.name,
+                startDate: v.startDate ? v.startDate.format('YYYY-MM-DD') : null,
+                dueDate: v.dueDate ? v.dueDate.format('YYYY-MM-DD') : null,
+              })
             }
           >
             <Form.Item name="name" label="名称" rules={[{ required: true, max: 100 }]}>
               <Input />
             </Form.Item>
-            <Form.Item name="dueDate" label="截止日期">
+            <Form.Item name="startDate" label="开始日期">
+              <DatePicker style={{ width: '100%' }} />
+            </Form.Item>
+            <Form.Item
+              name="dueDate"
+              label="截止日期"
+              dependencies={['startDate']}
+              rules={[
+                ({ getFieldValue }) => ({
+                  validator(_, value?: dayjs.Dayjs) {
+                    const start = getFieldValue('startDate') as dayjs.Dayjs | undefined;
+                    if (!start || !value || !value.isBefore(start, 'day')) {
+                      return Promise.resolve();
+                    }
+                    return Promise.reject(new Error('截止日期不能早于开始日期'));
+                  },
+                }),
+              ]}
+            >
               <DatePicker style={{ width: '100%' }} />
             </Form.Item>
             <Button type="primary" htmlType="submit" loading={updateMut.isPending} block>

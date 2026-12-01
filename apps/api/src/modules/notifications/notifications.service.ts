@@ -1,11 +1,19 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
-import { PrismaService } from '../../prisma/prisma.service';
+import {
+  Injectable,
+  Logger,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
 import {
   isMilestoneOverdue,
   isProjectOverdue,
   isTaskOverdue,
   milestonePercent,
 } from '../../common/progress';
+import { PrismaService } from '../../prisma/prisma.service';
+import { EmailService } from '../email/email.service';
+import { RealtimeService } from '../realtime/realtime.service';
+import type { UpdateEmailPreferencesDto } from './dto';
 
 export interface NotifyInput {
   userId: string;
@@ -14,6 +22,70 @@ export interface NotifyInput {
   body?: string;
   link?: string;
   targetKey: string;
+}
+
+export interface EmailPreferencesView {
+  enabled: boolean;
+  taskAssigned: boolean;
+  approvalPending: boolean;
+  approvalResult: boolean;
+  overdueReminder: boolean;
+  reportReceived: boolean;
+  announcement: boolean;
+}
+
+type EmailPrefKey = keyof Omit<EmailPreferencesView, 'enabled'>;
+
+const emailPrefSelect = {
+  enabled: true,
+  taskAssigned: true,
+  approvalPending: true,
+  approvalResult: true,
+  overdueReminder: true,
+  reportReceived: true,
+  announcement: true,
+} as const;
+
+const DEFAULT_EMAIL_PREFERENCES: EmailPreferencesView = {
+  enabled: true,
+  taskAssigned: true,
+  approvalPending: true,
+  approvalResult: true,
+  overdueReminder: true,
+  reportReceived: true,
+  announcement: true,
+};
+
+const NOTIFICATION_EMAIL_PREF_MAP: Record<string, EmailPrefKey | null> = {
+  'task.assigned': 'taskAssigned',
+  'task.review': 'taskAssigned',
+  'task.rejected': 'taskAssigned',
+  'task.accepted': 'taskAssigned',
+  'approval.pending': 'approvalPending',
+  'approval.delegated': 'approvalPending',
+  'approval.add_sign': 'approvalPending',
+  'approval.approved': 'approvalResult',
+  'approval.rejected': 'approvalResult',
+  'overdue.task': 'overdueReminder',
+  'overdue.milestone': 'overdueReminder',
+  'overdue.project': 'overdueReminder',
+  'report.received': 'reportReceived',
+  announcement: 'announcement',
+  'announcement.created': 'announcement',
+  'announcement.published': 'announcement',
+  'chat.message': null,
+  'comment.mention': null,
+  'bounty.claimed': null,
+};
+
+function resolveEmailPrefKey(type: string): EmailPrefKey | null {
+  if (Object.prototype.hasOwnProperty.call(NOTIFICATION_EMAIL_PREF_MAP, type)) {
+    return NOTIFICATION_EMAIL_PREF_MAP[type];
+  }
+  if (type.startsWith('overdue.')) return 'overdueReminder';
+  if (type.startsWith('task.')) return 'taskAssigned';
+  if (type.startsWith('announcement')) return 'announcement';
+  return null;
 }
 
 const notificationSelect = {
@@ -28,7 +100,13 @@ const notificationSelect = {
 
 @Injectable()
 export class NotificationsService {
-  constructor(private readonly prisma: PrismaService) {}
+  private readonly logger = new Logger(NotificationsService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly email: EmailService,
+    @Optional() private readonly realtime?: RealtimeService,
+  ) {}
 
   /**
    * 同一用户、同一类型、同一目标已有未读时不再插入。
@@ -64,7 +142,7 @@ export class NotificationsService {
     );
     if (fresh.length === 0) return;
 
-    await this.prisma.notification.createMany({
+    const created = await this.prisma.notification.createManyAndReturn({
       data: fresh.map((n) => ({
         userId: n.userId,
         type: n.type,
@@ -73,7 +151,102 @@ export class NotificationsService {
         link: n.link ?? '',
         targetKey: n.targetKey,
       })),
+      select: {
+        userId: true,
+        ...notificationSelect,
+      },
     });
+
+    for (const row of created) {
+      this.realtime?.emitToUser(row.userId, 'notification:new', {
+        id: row.id,
+        type: row.type,
+        title: row.title,
+        body: row.body,
+        link: row.link,
+        readAt: row.readAt ? row.readAt.toISOString() : null,
+        createdAt: row.createdAt.toISOString(),
+      });
+    }
+
+    try {
+      await this.dispatchEmails(fresh);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.logger.warn(`Failed to dispatch notification emails: ${msg}`);
+    }
+  }
+
+  private async dispatchEmails(fresh: NotifyInput[]) {
+    const emailable = fresh.filter(
+      (item) => resolveEmailPrefKey(item.type) !== null,
+    );
+    if (emailable.length === 0) return;
+
+    const userIds = Array.from(new Set(emailable.map((n) => n.userId)));
+    const users = await this.prisma.user.findMany({
+      where: { id: { in: userIds }, status: 'active' },
+      select: {
+        id: true,
+        email: true,
+        username: true,
+        emailPreference: { select: emailPrefSelect },
+      },
+    });
+    const userMap = new Map(users.map((u) => [u.id, u]));
+
+    const webOrigin = (
+      process.env.WEB_ORIGIN ?? 'http://localhost:5173'
+    ).replace(/\/+$/, '');
+
+    const tasks: Array<Promise<unknown>> = [];
+    for (const n of emailable) {
+      const user = userMap.get(n.userId);
+      if (!user || !user.email) continue;
+      const prefKey = resolveEmailPrefKey(n.type);
+      if (!prefKey) continue;
+      const prefs = user.emailPreference ?? DEFAULT_EMAIL_PREFERENCES;
+      if (!prefs.enabled || !prefs[prefKey]) continue;
+
+      const linkPath = n.link
+        ? n.link.startsWith('/')
+          ? n.link
+          : `/${n.link}`
+        : '';
+      const fullLink = `${webOrigin}${linkPath}`;
+      const subject = `[项目管理平台] ${n.title}`;
+      const text = [
+        `您好 ${user.username}：`,
+        '',
+        n.title,
+        ...(n.body ? [n.body] : []),
+        '',
+        `查看详情：${fullLink}`,
+      ].join('\n');
+
+      tasks.push(
+        this.email.sendMail({
+          to: user.email,
+          subject,
+          text,
+          type: n.type,
+          userId: user.id,
+        }),
+      );
+    }
+
+    if (tasks.length > 0) {
+      const results = await Promise.allSettled(tasks);
+      for (const result of results) {
+        if (result.status === 'rejected') {
+          const msg =
+            result.reason instanceof Error
+              ? result.reason.message
+              : String(result.reason);
+          this.logger.warn(`Notification email delivery rejected: ${msg}`);
+        }
+      }
+    }
   }
 
   /** 项目列表、详情、仪表盘被请求时补发逾期通知给负责人。 */
@@ -189,5 +362,77 @@ export class NotificationsService {
       data: { readAt: new Date() },
     });
     return { ok: true };
+  }
+
+  async getEmailPreferences(userId: string): Promise<EmailPreferencesView> {
+    const row = await this.prisma.emailPreference.findUnique({
+      where: { userId },
+      select: emailPrefSelect,
+    });
+    return row ?? { ...DEFAULT_EMAIL_PREFERENCES };
+  }
+
+  updateEmailPreferences(
+    userId: string,
+    dto: UpdateEmailPreferencesDto,
+  ): Promise<EmailPreferencesView> {
+    return this.prisma.emailPreference.upsert({
+      where: { userId },
+      create: {
+        userId,
+        enabled: dto.enabled ?? true,
+        taskAssigned: dto.taskAssigned ?? true,
+        approvalPending: dto.approvalPending ?? true,
+        approvalResult: dto.approvalResult ?? true,
+        overdueReminder: dto.overdueReminder ?? true,
+        reportReceived: dto.reportReceived ?? true,
+        announcement: dto.announcement ?? true,
+      },
+      update: {
+        ...(dto.enabled !== undefined ? { enabled: dto.enabled } : {}),
+        ...(dto.taskAssigned !== undefined
+          ? { taskAssigned: dto.taskAssigned }
+          : {}),
+        ...(dto.approvalPending !== undefined
+          ? { approvalPending: dto.approvalPending }
+          : {}),
+        ...(dto.approvalResult !== undefined
+          ? { approvalResult: dto.approvalResult }
+          : {}),
+        ...(dto.overdueReminder !== undefined
+          ? { overdueReminder: dto.overdueReminder }
+          : {}),
+        ...(dto.reportReceived !== undefined
+          ? { reportReceived: dto.reportReceived }
+          : {}),
+        ...(dto.announcement !== undefined
+          ? { announcement: dto.announcement }
+          : {}),
+      },
+      select: emailPrefSelect,
+    });
+  }
+
+  getEmailStatus() {
+    return this.email.getStatus();
+  }
+
+  async sendTestEmail(userId: string, to?: string) {
+    let recipient = to?.trim();
+    if (!recipient) {
+      const user = await this.prisma.user.findUnique({
+        where: { id: userId },
+        select: { email: true },
+      });
+      if (!user) throw new NotFoundException('用户不存在');
+      recipient = user.email;
+    }
+    return this.email.sendMail({
+      to: recipient,
+      subject: '[项目管理平台] 邮件通知测试',
+      text: '这是一封来自项目管理平台的 SMTP 测试邮件。如果您收到此邮件，说明邮件通知服务已配置成功。',
+      type: 'email.test',
+      userId,
+    });
   }
 }

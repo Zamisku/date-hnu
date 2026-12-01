@@ -71,6 +71,12 @@ export class ProjectsController {
     return this.readme.readDoc(id, path);
   }
 
+  @Get(':id/gantt')
+  @ProjectRoles(['owner', 'member', 'viewer'], true)
+  gantt(@Param('id', ParseUUIDPipe) id: string) {
+    return this.projects.gantt(id);
+  }
+
   @Get(':id')
   @ProjectRoles(['owner', 'member', 'viewer'], true)
   get(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {

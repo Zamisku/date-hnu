@@ -1,11 +1,16 @@
 import {
+  BadRequestException,
   ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service';
 import { PrismaService } from '../../prisma/prisma.service';
-import { isMilestoneOverdue, milestonePercent } from '../../common/progress';
+import {
+  calendarDate,
+  isMilestoneOverdue,
+  milestonePercent,
+} from '../../common/progress';
 
 @Injectable()
 export class MilestonesService {
@@ -26,8 +31,9 @@ export class MilestonesService {
   async create(
     projectId: string,
     actorId: string,
-    input: { name: string; dueDate?: Date },
+    input: { name: string; startDate?: Date; dueDate?: Date },
   ) {
+    this.assertDateRange(input.startDate, input.dueDate);
     const project = await this.ensureProject(projectId);
     const last = await this.prisma.milestone.aggregate({
       where: { projectId },
@@ -37,6 +43,7 @@ export class MilestonesService {
       data: {
         projectId,
         name: input.name,
+        startDate: input.startDate,
         dueDate: input.dueDate,
         sortOrder: (last._max.sortOrder ?? -1) + 1,
       },
@@ -55,10 +62,17 @@ export class MilestonesService {
   async update(
     id: string,
     actorId: string,
-    patch: { name?: string; dueDate?: Date | null },
+    patch: { name?: string; startDate?: Date | null; dueDate?: Date | null },
   ) {
     const row = await this.ensure(id);
     await this.assertOwner(row.projectId, actorId);
+    if (patch.startDate !== undefined || patch.dueDate !== undefined) {
+      const nextStartDate =
+        patch.startDate !== undefined ? patch.startDate : row.startDate;
+      const nextDueDate =
+        patch.dueDate !== undefined ? patch.dueDate : row.dueDate;
+      this.assertDateRange(nextStartDate, nextDueDate);
+    }
     const updated = await this.prisma.milestone.update({
       where: { id },
       data: patch,
@@ -88,9 +102,23 @@ export class MilestonesService {
     return { ok: true };
   }
 
+  private assertDateRange(
+    startDate: Date | null | undefined,
+    dueDate: Date | null | undefined,
+  ) {
+    if (
+      startDate &&
+      dueDate &&
+      calendarDate(dueDate) < calendarDate(startDate)
+    ) {
+      throw new BadRequestException('截止日期不能早于开始日期');
+    }
+  }
+
   private toView(m: {
     id: string;
     name: string;
+    startDate: Date | null;
     dueDate: Date | null;
     sortOrder: number;
     tasks: { status: string }[];
@@ -100,6 +128,7 @@ export class MilestonesService {
     return {
       id: m.id,
       name: m.name,
+      startDate: m.startDate,
       dueDate: m.dueDate,
       sortOrder: m.sortOrder,
       progress,

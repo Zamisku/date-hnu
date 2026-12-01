@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma, ProjectRole, TaskPriority, TaskStatus } from '@prisma/client';
-import { isTaskOverdue } from '../../common/progress';
+import { calendarDate, isTaskOverdue } from '../../common/progress';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -20,6 +20,7 @@ const taskSelect = {
   description: true,
   status: true,
   priority: true,
+  startDate: true,
   dueDate: true,
   sortOrder: true,
   createdAt: true,
@@ -51,6 +52,7 @@ export class TasksService {
       title: string;
       description?: string;
       priority?: TaskPriority;
+      startDate?: Date;
       dueDate?: Date;
       assigneeId?: string;
       parentId?: string;
@@ -58,6 +60,7 @@ export class TasksService {
     },
     operatorId: string,
   ) {
+    this.assertDateRange(input.startDate, input.dueDate);
     if (input.assigneeId) await this.ensureMember(projectId, input.assigneeId);
     if (input.parentId) await this.ensureParent(projectId, input.parentId);
     if (input.milestoneId)
@@ -68,6 +71,7 @@ export class TasksService {
         title: input.title,
         description: input.description ?? '',
         priority: input.priority,
+        startDate: input.startDate,
         dueDate: input.dueDate,
         assigneeId: input.assigneeId,
         parentId: input.parentId,
@@ -93,13 +97,21 @@ export class TasksService {
       title?: string;
       description?: string;
       priority?: TaskPriority;
-      dueDate?: Date;
+      startDate?: Date | null;
+      dueDate?: Date | null;
       assigneeId?: string | null;
       milestoneId?: string | null;
     },
     operatorId: string,
   ) {
     const before = await this.ensureTask(taskId);
+    if (patch.startDate !== undefined || patch.dueDate !== undefined) {
+      const nextStartDate =
+        patch.startDate !== undefined ? patch.startDate : before.startDate;
+      const nextDueDate =
+        patch.dueDate !== undefined ? patch.dueDate : before.dueDate;
+      this.assertDateRange(nextStartDate, nextDueDate);
+    }
     if (patch.assigneeId)
       await this.ensureMember(before.projectId, patch.assigneeId);
     if (patch.milestoneId)
@@ -148,6 +160,19 @@ export class TasksService {
       `将任务「${task.title}」从「${TASK_STATUS_LABEL[task.status]}」改为「${TASK_STATUS_LABEL[to]}」`,
     );
     return this.present(updated);
+  }
+
+  private assertDateRange(
+    startDate: Date | null | undefined,
+    dueDate: Date | null | undefined,
+  ) {
+    if (
+      startDate &&
+      dueDate &&
+      calendarDate(dueDate) < calendarDate(startDate)
+    ) {
+      throw new BadRequestException('截止日期不能早于开始日期');
+    }
   }
 
   private present(task: TaskRow) {

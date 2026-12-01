@@ -3,11 +3,13 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { Prisma, UserStatus } from '@prisma/client';
 import * as argon2 from 'argon2';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { RealtimeService } from '../realtime/realtime.service';
 
 const userSelect = {
   id: true,
@@ -28,6 +30,7 @@ export class UsersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    @Optional() private readonly realtime?: RealtimeService,
   ) {}
 
   async list() {
@@ -145,6 +148,7 @@ export class UsersService {
           where: { userId: id, revokedAt: null },
           data: { revokedAt: new Date() },
         });
+        this.realtime?.disconnectUser(id);
       }
       return this.toView(user);
     } catch (e) {

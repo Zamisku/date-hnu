@@ -34,6 +34,12 @@ export class CreateTaskDto {
   @IsOptional()
   @Type(() => Date)
   @IsDate()
+  startDate?: Date;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @Type(() => Date)
+  @IsDate()
   dueDate?: Date;
 
   @ApiPropertyOptional({ description: '指派人，须为项目成员' })
@@ -71,11 +77,21 @@ export class UpdateTaskDto {
   @IsEnum(TaskPriority)
   priority?: TaskPriority;
 
-  @ApiPropertyOptional()
+  /** null 表示清除开始日期 */
+  @ApiPropertyOptional({ nullable: true })
   @IsOptional()
+  @ValidateIf((_, v) => v !== null)
   @Type(() => Date)
   @IsDate()
-  dueDate?: Date;
+  startDate?: Date | null;
+
+  /** null 表示清除截止日期 */
+  @ApiPropertyOptional({ nullable: true })
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null)
+  @Type(() => Date)
+  @IsDate()
+  dueDate?: Date | null;
 
   /** null 表示取消指派 */
   @ApiPropertyOptional({ nullable: true })

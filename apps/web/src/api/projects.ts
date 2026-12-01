@@ -64,6 +64,7 @@ export interface ProjectInput {
   name: string;
   description?: string;
   githubRepo?: string;
+  startDate?: string | null;
   endDate?: string | null;
 }
 

@@ -1,5 +1,7 @@
 import {
   BadRequestException,
+  ExecutionContext,
+  ForbiddenException,
   ParseUUIDPipe,
   RequestMethod,
   ValidationPipe,
@@ -11,6 +13,7 @@ import {
   ROUTE_ARGS_METADATA,
 } from '@nestjs/common/constants';
 import { RouteParamtypes } from '@nestjs/common/enums/route-paramtypes.enum';
+import { Reflector } from '@nestjs/core';
 import { AuthGuard } from '@nestjs/passport';
 import { Test } from '@nestjs/testing';
 import { ProjectRole, ProjectStatus } from '@prisma/client';
@@ -81,6 +84,7 @@ describe('ProjectsController', () => {
   let controller: ProjectsController;
   let listMock: jest.Mock<Promise<unknown[]>, [string, boolean]>;
   let createMock: jest.Mock<Promise<unknown>, [string, CreateProjectDto]>;
+  let ganttMock: jest.Mock<Promise<unknown>, [string]>;
   let getMock: jest.Mock<Promise<unknown>, [string, string]>;
   let updateMock: jest.Mock<Promise<unknown>, [string, UpdateProjectDto]>;
   let changeStatusMock: jest.Mock<
@@ -111,6 +115,7 @@ describe('ProjectsController', () => {
   beforeEach(async () => {
     listMock = jest.fn<Promise<unknown[]>, [string, boolean]>();
     createMock = jest.fn<Promise<unknown>, [string, CreateProjectDto]>();
+    ganttMock = jest.fn<Promise<unknown>, [string]>();
     getMock = jest.fn<Promise<unknown>, [string, string]>();
     updateMock = jest.fn<Promise<unknown>, [string, UpdateProjectDto]>();
     changeStatusMock = jest.fn<
@@ -142,6 +147,7 @@ describe('ProjectsController', () => {
           useValue: {
             list: listMock,
             create: createMock,
+            gantt: ganttMock,
             get: getMock,
             update: updateMock,
             changeStatus: changeStatusMock,
@@ -191,6 +197,7 @@ describe('ProjectsController', () => {
         readmeOf: { path: ':id/readme', method: RequestMethod.GET },
         docs: { path: ':id/docs', method: RequestMethod.GET },
         docFile: { path: ':id/docs/file', method: RequestMethod.GET },
+        gantt: { path: ':id/gantt', method: RequestMethod.GET },
         get: { path: ':id', method: RequestMethod.GET },
         update: { path: ':id', method: RequestMethod.PATCH },
         changeStatus: { path: ':id/status', method: RequestMethod.POST },
@@ -244,7 +251,13 @@ describe('ProjectsController', () => {
         ),
       ).toBeUndefined();
 
-      for (const readHandler of ['readmeOf', 'docs', 'docFile', 'get']) {
+      for (const readHandler of [
+        'readmeOf',
+        'docs',
+        'docFile',
+        'gantt',
+        'get',
+      ]) {
         expect(
           Reflect.getMetadata(
             PROJECT_ROLES_KEY,
@@ -359,6 +372,18 @@ describe('ProjectsController', () => {
       await controller.docFile(validUuid, 'docs/a.md');
       expect(readDocMock).toHaveBeenLastCalledWith(validUuid, 'docs/a.md');
 
+      ganttMock.mockResolvedValue({
+        project: { id: validUuid, name: 'Alpha', progress: 0 },
+        milestones: [],
+        tasks: [],
+      });
+      await expect(controller.gantt(validUuid)).resolves.toEqual({
+        project: { id: validUuid, name: 'Alpha', progress: 0 },
+        milestones: [],
+        tasks: [],
+      });
+      expect(ganttMock).toHaveBeenCalledWith(validUuid);
+
       getMock.mockResolvedValue({ id: validUuid, name: 'Alpha' });
       await expect(controller.get(validUuid, currentUser)).resolves.toEqual({
         id: validUuid,
@@ -432,6 +457,7 @@ describe('ProjectsController', () => {
         readmeOf: ['id'],
         docs: ['id'],
         docFile: ['id'],
+        gantt: ['id'],
         get: ['id'],
         update: ['id'],
         changeStatus: ['id'],
@@ -498,9 +524,11 @@ describe('ProjectsController', () => {
       expect(parsed.endDate).toBeInstanceOf(Date);
 
       const cleared = await validateBody(pipe, UpdateProjectDto, {
+        startDate: null,
         endDate: null,
         githubRepo: '',
       });
+      expect(cleared.startDate).toBeNull();
       expect(cleared.endDate).toBeNull();
       expect(cleared.githubRepo).toBe('');
 
@@ -567,6 +595,59 @@ describe('ProjectsController', () => {
       await expect(
         validateBody(pipe, UpdateMemberDto, { projectRole: 'guest' }),
       ).rejects.toThrow(BadRequestException);
+    });
+  });
+
+  describe('ProjectRoleGuard behavior on gantt route', () => {
+    it('enforces 403 for non-member on random UUID while allowing viewer and project.view_all', async () => {
+      const memberFindUnique = jest.fn();
+      const userRoleFindMany = jest.fn();
+      const guard = new ProjectRoleGuard(new Reflector(), {
+        projectMember: { findUnique: memberFindUnique },
+        userRole: { findMany: userRoleFindMany },
+      } as unknown as PrismaService);
+
+      const makeCtx = (id: string, userId: string) =>
+        ({
+          getHandler: () => getMethod(ProjectsController.prototype, 'gantt'),
+          getClass: () => ProjectsController,
+          switchToHttp: () => ({
+            getRequest: () => ({
+              params: { id },
+              user: { id: userId, username: 'tester' },
+            }),
+          }),
+        }) as unknown as ExecutionContext;
+
+      // Non-member without view_all on random UUID => 403 before 404
+      memberFindUnique.mockResolvedValueOnce(null);
+      userRoleFindMany.mockResolvedValueOnce([]);
+      await expect(
+        guard.canActivate(
+          makeCtx('99999999-9999-4999-8999-999999999999', 'u-outsider'),
+        ),
+      ).rejects.toThrow(new ForbiddenException('无权访问该项目'));
+
+      // Project viewer => allowed
+      memberFindUnique.mockResolvedValueOnce({ projectRole: 'viewer' });
+      await expect(
+        guard.canActivate(makeCtx(validUuid, 'u-viewer')),
+      ).resolves.toBe(true);
+
+      // Non-member with project.view_all => allowed (reaches service 404 if project missing)
+      memberFindUnique.mockResolvedValueOnce(null);
+      userRoleFindMany.mockResolvedValueOnce([
+        {
+          role: {
+            permissions: [{ permission: { code: 'project.view_all' } }],
+          },
+        },
+      ]);
+      await expect(
+        guard.canActivate(
+          makeCtx('99999999-9999-4999-8999-999999999999', 'u-teacher'),
+        ),
+      ).resolves.toBe(true);
     });
   });
 });

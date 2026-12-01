@@ -30,6 +30,7 @@ export interface TaskView {
   description: string;
   status: TaskStatus;
   priority: TaskPriority;
+  startDate?: string | null;
   dueDate: string | null;
   sortOrder: number;
   createdAt: string;
@@ -41,7 +42,8 @@ export interface TaskInput {
   title: string;
   description?: string;
   priority?: TaskPriority;
-  dueDate?: string;
+  startDate?: string | null;
+  dueDate?: string | null;
   assigneeId?: string | null;
   parentId?: string;
   milestoneId?: string | null;

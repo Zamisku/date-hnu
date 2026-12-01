@@ -1,4 +1,8 @@
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
@@ -8,6 +12,7 @@ interface MilestoneRow {
   id: string;
   projectId: string;
   name: string;
+  startDate: Date | null;
   dueDate: Date | null;
   sortOrder: number;
   tasks: { status: string }[];
@@ -19,6 +24,7 @@ function makeMilestoneRow(overrides: Partial<MilestoneRow> = {}): MilestoneRow {
     id: 'm-1',
     projectId: 'p-1',
     name: 'M1 原型交付',
+    startDate: null,
     dueDate: new Date('2099-01-01T00:00:00.000Z'),
     sortOrder: 0,
     tasks: [],
@@ -115,6 +121,7 @@ describe('MilestonesService', () => {
         {
           id: 'm-1',
           name: 'M1 原型交付',
+          startDate: null,
           dueDate: m1.dueDate,
           sortOrder: 0,
           progress: 50,
@@ -124,6 +131,7 @@ describe('MilestonesService', () => {
         {
           id: 'm-2',
           name: 'M1 原型交付',
+          startDate: null,
           dueDate: m2.dueDate,
           sortOrder: 1,
           progress: 100,
@@ -164,6 +172,7 @@ describe('MilestonesService', () => {
         data: {
           projectId: 'p-1',
           name: 'M1 原型交付',
+          startDate: undefined,
           dueDate: undefined,
           sortOrder: 0,
         },
@@ -179,24 +188,63 @@ describe('MilestonesService', () => {
       expect(first.sortOrder).toBe(0);
 
       milestoneAggregateMock.mockResolvedValueOnce({ _max: { sortOrder: 2 } });
+      const start = new Date('2026-09-01T00:00:00.000Z');
       const due = new Date('2026-10-01T00:00:00.000Z');
       milestoneCreateMock.mockResolvedValueOnce(
-        makeMilestoneRow({ id: 'm-4', name: 'M4', sortOrder: 3, dueDate: due }),
+        makeMilestoneRow({
+          id: 'm-4',
+          name: 'M4',
+          sortOrder: 3,
+          startDate: start,
+          dueDate: due,
+        }),
       );
       const second = await service.create('p-1', 'u-1', {
         name: 'M4',
+        startDate: start,
         dueDate: due,
       });
       expect(milestoneCreateMock).toHaveBeenLastCalledWith({
         data: {
           projectId: 'p-1',
           name: 'M4',
+          startDate: start,
           dueDate: due,
           sortOrder: 3,
         },
         include: { tasks: { select: { status: true } } },
       });
       expect(second.sortOrder).toBe(3);
+      expect(second.startDate).toEqual(start);
+    });
+
+    it('rejects dueDate < startDate and allows same-day startDate === dueDate on create', async () => {
+      await expect(
+        service.create('p-1', 'u-1', {
+          name: 'bad-ms',
+          startDate: new Date('2026-07-10T00:00:00.000Z'),
+          dueDate: new Date('2026-07-05T00:00:00.000Z'),
+        }),
+      ).rejects.toThrow(new BadRequestException('截止日期不能早于开始日期'));
+      expect(milestoneCreateMock).not.toHaveBeenCalled();
+
+      const sameDay = new Date('2026-07-10T00:00:00.000Z');
+      projectFindUniqueMock.mockResolvedValueOnce({ id: 'p-1', name: '项目A' });
+      milestoneAggregateMock.mockResolvedValueOnce({
+        _max: { sortOrder: null },
+      });
+      milestoneCreateMock.mockResolvedValueOnce(
+        makeMilestoneRow({ startDate: sameDay, dueDate: sameDay }),
+      );
+      auditWriteMock.mockResolvedValueOnce(undefined);
+
+      const res = await service.create('p-1', 'u-1', {
+        name: 'same-day',
+        startDate: sameDay,
+        dueDate: sameDay,
+      });
+      expect(res.startDate).toEqual(sameDay);
+      expect(res.dueDate).toEqual(sameDay);
     });
   });
 
@@ -255,6 +303,49 @@ describe('MilestonesService', () => {
       );
       expect(res.name).toBe('M1 终版');
       expect(res.dueDate).toBeNull();
+    });
+
+    it('validates effective startDate/dueDate range on update, allowing same-day and null clear', async () => {
+      const existingStart = new Date('2026-07-10T00:00:00.000Z');
+      const existingDue = new Date('2026-07-20T00:00:00.000Z');
+      milestoneFindUniqueMock.mockResolvedValue(
+        makeMilestoneRow({
+          startDate: existingStart,
+          dueDate: existingDue,
+          project: { id: 'p-1', name: '项目A' },
+        }),
+      );
+      memberFindUniqueMock.mockResolvedValue({ projectRole: 'owner' });
+
+      await expect(
+        service.update('m-1', 'u-1', {
+          dueDate: new Date('2026-07-01T00:00:00.000Z'),
+        }),
+      ).rejects.toThrow(new BadRequestException('截止日期不能早于开始日期'));
+
+      await expect(
+        service.update('m-1', 'u-1', {
+          startDate: new Date('2026-07-25T00:00:00.000Z'),
+        }),
+      ).rejects.toThrow(new BadRequestException('截止日期不能早于开始日期'));
+      expect(milestoneUpdateMock).not.toHaveBeenCalled();
+
+      // Same-day allowed
+      milestoneUpdateMock.mockResolvedValueOnce(
+        makeMilestoneRow({ startDate: existingDue, dueDate: existingDue }),
+      );
+      auditWriteMock.mockResolvedValue(undefined);
+      const sameDayRes = await service.update('m-1', 'u-1', {
+        startDate: existingDue,
+      });
+      expect(sameDayRes.startDate).toEqual(existingDue);
+
+      // Clearing startDate to null allowed
+      milestoneUpdateMock.mockResolvedValueOnce(
+        makeMilestoneRow({ startDate: null, dueDate: existingDue }),
+      );
+      const cleared = await service.update('m-1', 'u-1', { startDate: null });
+      expect(cleared.startDate).toBeNull();
     });
   });
 

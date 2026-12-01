@@ -2,22 +2,39 @@ import { BellOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Badge, Button, Empty, Popover, Typography } from 'antd';
 import dayjs from 'dayjs';
+import { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { notificationsApi, type NotificationView } from '../api/notifications';
+import { getSocket } from '../lib/socket';
+import { useAuth } from '../store/auth';
 
 export function NotificationBell() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const userId = useAuth((s) => s.user?.id);
   const unread = useQuery({
     queryKey: ['notifications', 'unread'],
     queryFn: notificationsApi.unreadCount,
-    refetchInterval: 30_000,
   });
   const list = useQuery({
     queryKey: ['notifications', 'list'],
     queryFn: () => notificationsApi.list(10),
-    refetchInterval: 30_000,
   });
+
+  useEffect(() => {
+    const socket = getSocket();
+    if (!socket) return;
+
+    const onNewNotification = () => {
+      void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+      void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+    };
+
+    socket.on('notification:new', onNewNotification);
+    return () => {
+      socket.off('notification:new', onNewNotification);
+    };
+  }, [queryClient, userId]);
 
   const refresh = () => void queryClient.invalidateQueries({ queryKey: ['notifications'] });
 

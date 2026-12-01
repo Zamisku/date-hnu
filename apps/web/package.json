@@ -20,10 +20,13 @@
     "antd": "^6.7.2",
     "axios": "^1.21.1",
     "dayjs": "^1.11.23",
+    "dompurify": "^3.5.0",
     "github-markdown-css": "^5.9.0",
+    "marked": "^18.4.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "react-router-dom": "^7.18.7",
+    "socket.io-client": "^4.8.4",
     "zustand": "^5.1.0"
   },
   "devDependencies": {
@@ -32,6 +35,7 @@
     "@testing-library/jest-dom": "^7.0.1",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.13",
+    "@types/dompurify": "^3.0.5",
     "@types/react": "^19.1.2",
     "@types/react-dom": "^19.1.2",
     "@vitejs/plugin-react": "^4.4.1",

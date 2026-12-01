@@ -4,6 +4,7 @@ import {
   ParseIntPipe,
   ParseUUIDPipe,
   RequestMethod,
+  ValidationPipe,
 } from '@nestjs/common';
 import {
   GUARDS_METADATA,
@@ -16,6 +17,9 @@ import { AuthGuard } from '@nestjs/passport';
 import { Test } from '@nestjs/testing';
 import { PERMISSIONS_KEY } from '../../common/decorators/permissions.decorator';
 import { PROJECT_ROLES_KEY } from '../../common/decorators/project-roles.decorator';
+import { PermissionsGuard } from '../../common/guards/permissions.guard';
+import { PrismaService } from '../../prisma/prisma.service';
+import { SendTestEmailDto, UpdateEmailPreferencesDto } from './dto';
 import { NotificationsController } from './notifications.controller';
 import { NotificationsService } from './notifications.service';
 
@@ -55,10 +59,28 @@ function expectParamParseUUIDPipe(
   }
 }
 
+async function validateBody<T>(
+  pipe: ValidationPipe,
+  metatype: new () => T,
+  payload: Record<string, unknown>,
+): Promise<T> {
+  return (await pipe.transform(payload, {
+    type: 'body',
+    metatype,
+  })) as T;
+}
+
 describe('NotificationsController', () => {
   let controller: NotificationsController;
   let listMock: jest.Mock<Promise<unknown[]>, [string, number]>;
   let unreadCountMock: jest.Mock<Promise<{ count: number }>, [string]>;
+  let getEmailPreferencesMock: jest.Mock<Promise<unknown>, [string]>;
+  let updateEmailPreferencesMock: jest.Mock<
+    Promise<unknown>,
+    [string, UpdateEmailPreferencesDto]
+  >;
+  let getEmailStatusMock: jest.Mock<unknown, []>;
+  let sendTestEmailMock: jest.Mock<Promise<unknown>, [string, string?]>;
   let markAllReadMock: jest.Mock<Promise<{ ok: boolean }>, [string]>;
   let markReadMock: jest.Mock<Promise<unknown>, [string, string]>;
 
@@ -68,6 +90,13 @@ describe('NotificationsController', () => {
   beforeEach(async () => {
     listMock = jest.fn<Promise<unknown[]>, [string, number]>();
     unreadCountMock = jest.fn<Promise<{ count: number }>, [string]>();
+    getEmailPreferencesMock = jest.fn<Promise<unknown>, [string]>();
+    updateEmailPreferencesMock = jest.fn<
+      Promise<unknown>,
+      [string, UpdateEmailPreferencesDto]
+    >();
+    getEmailStatusMock = jest.fn<unknown, []>();
+    sendTestEmailMock = jest.fn<Promise<unknown>, [string, string?]>();
     markAllReadMock = jest.fn<Promise<{ ok: boolean }>, [string]>();
     markReadMock = jest.fn<Promise<unknown>, [string, string]>();
 
@@ -79,8 +108,18 @@ describe('NotificationsController', () => {
           useValue: {
             list: listMock,
             unreadCount: unreadCountMock,
+            getEmailPreferences: getEmailPreferencesMock,
+            updateEmailPreferences: updateEmailPreferencesMock,
+            getEmailStatus: getEmailStatusMock,
+            sendTestEmail: sendTestEmailMock,
             markAllRead: markAllReadMock,
             markRead: markReadMock,
+          },
+        },
+        {
+          provide: PrismaService,
+          useValue: {
+            userRole: { findMany: jest.fn() },
           },
         },
       ],
@@ -90,32 +129,54 @@ describe('NotificationsController', () => {
   });
 
   describe('metadata and guards', () => {
-    it('configures route prefix, jwt-only guard, and endpoint routes without @Permissions', () => {
+    it('configures route prefix, jwt + PermissionsGuard, and user.manage only on email-status and email-test', () => {
       expect(Reflect.getMetadata(PATH_METADATA, NotificationsController)).toBe(
         'notifications',
       );
       expect(
         Reflect.getMetadata(GUARDS_METADATA, NotificationsController),
-      ).toEqual([AuthGuard('jwt')]);
+      ).toEqual([AuthGuard('jwt'), PermissionsGuard]);
 
-      const expected: Array<[string, string, RequestMethod]> = [
-        ['list', '/', RequestMethod.GET],
-        ['unreadCount', 'unread-count', RequestMethod.GET],
-        ['markAllRead', 'read-all', RequestMethod.POST],
-        ['markRead', ':id/read', RequestMethod.POST],
+      const expected: Array<
+        [string, string, RequestMethod, string[] | undefined]
+      > = [
+        ['list', '/', RequestMethod.GET, undefined],
+        ['unreadCount', 'unread-count', RequestMethod.GET, undefined],
+        [
+          'getEmailPreferences',
+          'email-preferences',
+          RequestMethod.GET,
+          undefined,
+        ],
+        [
+          'updateEmailPreferences',
+          'email-preferences',
+          RequestMethod.PATCH,
+          undefined,
+        ],
+        ['getEmailStatus', 'email-status', RequestMethod.GET, ['user.manage']],
+        ['sendTestEmail', 'email-test', RequestMethod.POST, ['user.manage']],
+        ['markAllRead', 'read-all', RequestMethod.POST, undefined],
+        ['markRead', ':id/read', RequestMethod.POST, undefined],
       ];
 
-      for (const [handler, path, method] of expected) {
+      for (const [handler, path, method, perms] of expected) {
         const fn = getMethod(NotificationsController.prototype, handler);
         expect(Reflect.getMetadata(PATH_METADATA, fn)).toBe(path);
         expect(Reflect.getMetadata(METHOD_METADATA, fn)).toBe(method);
-        expect(Reflect.getMetadata(PERMISSIONS_KEY, fn)).toBeUndefined();
+        expect(Reflect.getMetadata(PERMISSIONS_KEY, fn)).toEqual(perms);
         expect(Reflect.getMetadata(PROJECT_ROLES_KEY, fn)).toBeUndefined();
       }
     });
   });
 
-  describe('pipes', () => {
+  describe('pipes and DTO validation', () => {
+    const pipe = new ValidationPipe({
+      whitelist: true,
+      forbidNonWhitelisted: true,
+      transform: true,
+    });
+
     it('binds DefaultValuePipe(20) + ParseIntPipe to list take query and ParseUUIDPipe to markRead :id', async () => {
       const argsMeta = Reflect.getMetadata(
         ROUTE_ARGS_METADATA,
@@ -157,10 +218,55 @@ describe('NotificationsController', () => {
         uuidPipe.transform('not-a-uuid', { type: 'param', data: 'id' }),
       ).rejects.toThrow(BadRequestException);
     });
+
+    it('validates UpdateEmailPreferencesDto strictly (rejects non-booleans, extra props, and userId)', async () => {
+      expect(
+        await validateBody(pipe, UpdateEmailPreferencesDto, {
+          enabled: true,
+          taskAssigned: false,
+        }),
+      ).toBeInstanceOf(UpdateEmailPreferencesDto);
+
+      await expect(
+        validateBody(pipe, UpdateEmailPreferencesDto, { enabled: 'yes' }),
+      ).rejects.toThrow(BadRequestException);
+      await expect(
+        validateBody(pipe, UpdateEmailPreferencesDto, {
+          enabled: true,
+          extraFlag: true,
+        }),
+      ).rejects.toThrow(BadRequestException);
+      await expect(
+        validateBody(pipe, UpdateEmailPreferencesDto, {
+          userId: validUuid,
+        }),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('validates SendTestEmailDto strictly (accepts empty or valid email, rejects invalid email and extra props)', async () => {
+      expect(await validateBody(pipe, SendTestEmailDto, {})).toBeInstanceOf(
+        SendTestEmailDto,
+      );
+      expect(
+        await validateBody(pipe, SendTestEmailDto, {
+          to: 'smtp-check@e2e.local',
+        }),
+      ).toBeInstanceOf(SendTestEmailDto);
+
+      await expect(
+        validateBody(pipe, SendTestEmailDto, { to: 'not-an-email' }),
+      ).rejects.toThrow(BadRequestException);
+      await expect(
+        validateBody(pipe, SendTestEmailDto, {
+          to: 'valid@e2e.local',
+          subject: 'unexpected-field',
+        }),
+      ).rejects.toThrow(BadRequestException);
+    });
   });
 
   describe('delegation', () => {
-    it('delegates all 4 endpoints to NotificationsService with user.id', async () => {
+    it('delegates all 8 endpoints to NotificationsService', async () => {
       listMock.mockResolvedValue([{ id: 'n-1' }]);
       await expect(controller.list(currentUser, 20)).resolves.toEqual([
         { id: 'n-1' },
@@ -172,6 +278,40 @@ describe('NotificationsController', () => {
         count: 3,
       });
       expect(unreadCountMock).toHaveBeenCalledWith('u-1');
+
+      getEmailPreferencesMock.mockResolvedValue({ enabled: true });
+      await expect(
+        controller.getEmailPreferences(currentUser),
+      ).resolves.toEqual({ enabled: true });
+      expect(getEmailPreferencesMock).toHaveBeenCalledWith('u-1');
+
+      updateEmailPreferencesMock.mockResolvedValue({ enabled: false });
+      await expect(
+        controller.updateEmailPreferences(currentUser, { enabled: false }),
+      ).resolves.toEqual({ enabled: false });
+      expect(updateEmailPreferencesMock).toHaveBeenCalledWith('u-1', {
+        enabled: false,
+      });
+
+      getEmailStatusMock.mockReturnValue({ configured: false });
+      expect(controller.getEmailStatus()).toEqual({ configured: false });
+
+      sendTestEmailMock.mockResolvedValue({
+        sent: false,
+        skipped: true,
+        reason: 'SMTP not configured',
+      });
+      await expect(
+        controller.sendTestEmail(currentUser, { to: 'a@e2e.local' }),
+      ).resolves.toEqual({
+        sent: false,
+        skipped: true,
+        reason: 'SMTP not configured',
+      });
+      expect(sendTestEmailMock).toHaveBeenCalledWith('u-1', 'a@e2e.local');
+
+      await controller.sendTestEmail(currentUser, {});
+      expect(sendTestEmailMock).toHaveBeenLastCalledWith('u-1', undefined);
 
       markAllReadMock.mockResolvedValue({ ok: true });
       await expect(controller.markAllRead(currentUser)).resolves.toEqual({

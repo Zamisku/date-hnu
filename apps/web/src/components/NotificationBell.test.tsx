@@ -1,13 +1,18 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ConfigProvider } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { notificationsApi, type NotificationView } from '../api/notifications';
+import { getSocket } from '../lib/socket';
 import { shellTheme } from '../theme';
 import { NotificationBell } from './NotificationBell';
+
+vi.mock('../lib/socket', () => ({
+  getSocket: vi.fn(() => null),
+}));
 
 function LocationProbe() {
   const location = useLocation();
@@ -53,6 +58,7 @@ function renderBell(initialPath = '/') {
 describe('NotificationBell', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(getSocket).mockReturnValue(null);
   });
 
   afterEach(() => {
@@ -146,7 +152,9 @@ describe('NotificationBell', () => {
       expect(markReadSpy).toHaveBeenCalledWith('n-10');
     });
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['notifications'] });
-    expect(screen.getByTestId('location-probe')).toHaveTextContent(/^\/projects\/p42$/);
+    await waitFor(() => {
+      expect(screen.getByTestId('location-probe')).toHaveTextContent(/^\/projects\/p42$/);
+    });
     await waitFor(() => {
       expect(unreadSpy.mock.calls.length).toBeGreaterThanOrEqual(2);
       expect(listSpy.mock.calls.length).toBeGreaterThanOrEqual(2);
@@ -223,5 +231,46 @@ describe('NotificationBell', () => {
     await waitFor(() => {
       expect(markAllBtn).toBeDisabled();
     });
+  });
+
+  it('invalidates notifications and dashboard queries on Socket.IO notification:new and cleans up on unmount', async () => {
+    const listeners = new Map<string, Set<(...args: unknown[]) => void>>();
+    const mockSocket = {
+      on: vi.fn((event: string, fn: (...args: unknown[]) => void) => {
+        if (!listeners.has(event)) listeners.set(event, new Set());
+        listeners.get(event)!.add(fn);
+      }),
+      off: vi.fn((event: string, fn: (...args: unknown[]) => void) => {
+        listeners.get(event)?.delete(fn);
+      }),
+    };
+    vi.mocked(getSocket).mockReturnValue(mockSocket as never);
+
+    const unreadSpy = vi.spyOn(notificationsApi, 'unreadCount').mockResolvedValueOnce(0).mockResolvedValueOnce(1);
+    const listSpy = vi.spyOn(notificationsApi, 'list').mockResolvedValue([]);
+
+    const { queryClient, unmount } = renderBell();
+    const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');
+
+    await waitFor(() => {
+      expect(unreadSpy).toHaveBeenCalledTimes(1);
+      expect(listSpy).toHaveBeenCalledTimes(1);
+    });
+    expect(mockSocket.on).toHaveBeenCalledWith('notification:new', expect.any(Function));
+
+    act(() => {
+      for (const fn of listeners.get('notification:new') ?? []) {
+        fn(makeNotification({ id: 'n-live', title: '实时推送' }));
+      }
+    });
+
+    await waitFor(() => {
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['notifications'] });
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['dashboard'] });
+    });
+    expect(await screen.findByText('1')).toBeInTheDocument();
+
+    unmount();
+    expect(mockSocket.off).toHaveBeenCalledWith('notification:new', expect.any(Function));
   });
 });

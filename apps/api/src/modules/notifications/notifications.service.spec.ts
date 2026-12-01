@@ -1,6 +1,8 @@
 import { NotFoundException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { PrismaService } from '../../prisma/prisma.service';
+import { EmailService } from '../email/email.service';
+import { RealtimeService } from '../realtime/realtime.service';
 import {
   NotificationsService,
   type NotifyInput,
@@ -16,26 +18,64 @@ const notificationSelect = {
   createdAt: true,
 };
 
+const emailPrefSelect = {
+  enabled: true,
+  taskAssigned: true,
+  approvalPending: true,
+  approvalResult: true,
+  overdueReminder: true,
+  reportReceived: true,
+  announcement: true,
+};
+
 describe('NotificationsService', () => {
   let service: NotificationsService;
   let notificationFindManyMock: jest.Mock<Promise<unknown[]>, [unknown]>;
-  let notificationCreateManyMock: jest.Mock<Promise<unknown>, [unknown]>;
+  let notificationCreateManyAndReturnMock: jest.Mock<
+    Promise<unknown[]>,
+    [unknown]
+  >;
   let notificationCountMock: jest.Mock<Promise<number>, [unknown]>;
   let notificationFindUniqueMock: jest.Mock<Promise<unknown>, [unknown]>;
   let notificationFindUniqueOrThrowMock: jest.Mock<Promise<unknown>, [unknown]>;
   let notificationUpdateMock: jest.Mock<Promise<unknown>, [unknown]>;
   let notificationUpdateManyMock: jest.Mock<Promise<unknown>, [unknown]>;
   let projectFindManyMock: jest.Mock<Promise<unknown[]>, [unknown]>;
+  let userFindManyMock: jest.Mock<Promise<unknown[]>, [unknown]>;
+  let userFindUniqueMock: jest.Mock<Promise<unknown>, [unknown]>;
+  let emailPrefFindUniqueMock: jest.Mock<Promise<unknown>, [unknown]>;
+  let emailPrefUpsertMock: jest.Mock<Promise<unknown>, [unknown]>;
+  let emailSendMailMock: jest.Mock<Promise<unknown>, [unknown]>;
+  let emailGetStatusMock: jest.Mock<unknown, []>;
+  let emitToUserMock: jest.Mock<void, [string, string, unknown]>;
 
   beforeEach(async () => {
     notificationFindManyMock = jest.fn<Promise<unknown[]>, [unknown]>();
-    notificationCreateManyMock = jest.fn<Promise<unknown>, [unknown]>();
+    notificationCreateManyAndReturnMock = jest.fn<
+      Promise<unknown[]>,
+      [unknown]
+    >();
     notificationCountMock = jest.fn<Promise<number>, [unknown]>();
     notificationFindUniqueMock = jest.fn<Promise<unknown>, [unknown]>();
     notificationFindUniqueOrThrowMock = jest.fn<Promise<unknown>, [unknown]>();
     notificationUpdateMock = jest.fn<Promise<unknown>, [unknown]>();
     notificationUpdateManyMock = jest.fn<Promise<unknown>, [unknown]>();
     projectFindManyMock = jest.fn<Promise<unknown[]>, [unknown]>();
+    userFindManyMock = jest
+      .fn<Promise<unknown[]>, [unknown]>()
+      .mockResolvedValue([]);
+    userFindUniqueMock = jest.fn<Promise<unknown>, [unknown]>();
+    emailPrefFindUniqueMock = jest.fn<Promise<unknown>, [unknown]>();
+    emailPrefUpsertMock = jest.fn<Promise<unknown>, [unknown]>();
+    emailSendMailMock = jest
+      .fn<Promise<unknown>, [unknown]>()
+      .mockResolvedValue({
+        sent: false,
+        skipped: true,
+        reason: 'SMTP not configured',
+      });
+    emailGetStatusMock = jest.fn<unknown, []>();
+    emitToUserMock = jest.fn<void, [string, string, unknown]>();
 
     const moduleRef = await Test.createTestingModule({
       providers: [
@@ -45,7 +85,7 @@ describe('NotificationsService', () => {
           useValue: {
             notification: {
               findMany: notificationFindManyMock,
-              createMany: notificationCreateManyMock,
+              createManyAndReturn: notificationCreateManyAndReturnMock,
               count: notificationCountMock,
               findUnique: notificationFindUniqueMock,
               findUniqueOrThrow: notificationFindUniqueOrThrowMock,
@@ -55,6 +95,27 @@ describe('NotificationsService', () => {
             project: {
               findMany: projectFindManyMock,
             },
+            user: {
+              findMany: userFindManyMock,
+              findUnique: userFindUniqueMock,
+            },
+            emailPreference: {
+              findUnique: emailPrefFindUniqueMock,
+              upsert: emailPrefUpsertMock,
+            },
+          },
+        },
+        {
+          provide: EmailService,
+          useValue: {
+            sendMail: emailSendMailMock,
+            getStatus: emailGetStatusMock,
+          },
+        },
+        {
+          provide: RealtimeService,
+          useValue: {
+            emitToUser: emitToUserMock,
           },
         },
       ],
@@ -80,10 +141,12 @@ describe('NotificationsService', () => {
       ]);
 
       expect(notificationFindManyMock).not.toHaveBeenCalled();
-      expect(notificationCreateManyMock).not.toHaveBeenCalled();
+      expect(notificationCreateManyAndReturnMock).not.toHaveBeenCalled();
+      expect(emitToUserMock).not.toHaveBeenCalled();
+      expect(emailSendMailMock).not.toHaveBeenCalled();
     });
 
-    it('deduplicates in-batch by (userId, type, targetKey) and against existing unread rows', async () => {
+    it('deduplicates in-batch and against existing unread rows, pushes notification:new, and dispatches emails', async () => {
       const items: NotifyInput[] = [
         {
           userId: '',
@@ -119,10 +182,40 @@ describe('NotificationsService', () => {
         },
       ];
 
+      const createdAt = new Date('2026-06-15T12:00:00.000Z');
       notificationFindManyMock.mockResolvedValue([
         { userId: 'u-1', type: 'task.assigned', targetKey: 't-1' },
       ]);
-      notificationCreateManyMock.mockResolvedValue({ count: 2 });
+      notificationCreateManyAndReturnMock.mockResolvedValue([
+        {
+          id: 'n-1',
+          userId: 'u-2',
+          type: 'task.assigned',
+          title: 'Different user same target',
+          body: '',
+          link: '',
+          readAt: null,
+          createdAt,
+        },
+        {
+          id: 'n-2',
+          userId: 'u-1',
+          type: 'comment.mention',
+          title: 'Different type same user+target',
+          body: '',
+          link: '',
+          readAt: null,
+          createdAt,
+        },
+      ]);
+      userFindManyMock.mockResolvedValue([
+        {
+          id: 'u-2',
+          username: 'bob',
+          email: 'bob@lab.local',
+          emailPreference: null,
+        },
+      ]);
 
       await service.notify(items);
 
@@ -138,7 +231,7 @@ describe('NotificationsService', () => {
         select: { userId: true, type: true, targetKey: true },
       });
 
-      expect(notificationCreateManyMock).toHaveBeenCalledWith({
+      expect(notificationCreateManyAndReturnMock).toHaveBeenCalledWith({
         data: [
           {
             userId: 'u-2',
@@ -157,10 +250,44 @@ describe('NotificationsService', () => {
             targetKey: 't-1',
           },
         ],
+        select: {
+          userId: true,
+          ...notificationSelect,
+        },
       });
+
+      expect(emitToUserMock).toHaveBeenCalledTimes(2);
+      expect(emitToUserMock).toHaveBeenCalledWith('u-2', 'notification:new', {
+        id: 'n-1',
+        type: 'task.assigned',
+        title: 'Different user same target',
+        body: '',
+        link: '',
+        readAt: null,
+        createdAt: '2026-06-15T12:00:00.000Z',
+      });
+      expect(emitToUserMock).toHaveBeenCalledWith('u-1', 'notification:new', {
+        id: 'n-2',
+        type: 'comment.mention',
+        title: 'Different type same user+target',
+        body: '',
+        link: '',
+        readAt: null,
+        createdAt: '2026-06-15T12:00:00.000Z',
+      });
+
+      expect(emailSendMailMock).toHaveBeenCalledTimes(1);
+      expect(emailSendMailMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          to: 'bob@lab.local',
+          subject: '[项目管理平台] Different user same target',
+          type: 'task.assigned',
+          userId: 'u-2',
+        }),
+      );
     });
 
-    it('skips createMany when all items already exist unread in DB, and preserves explicit body/link', async () => {
+    it('skips createManyAndReturn when all items already exist unread, and skips email lookup for chat.message', async () => {
       notificationFindManyMock.mockResolvedValueOnce([
         { userId: 'u-1', type: 'chat.message', targetKey: 'c-1' },
       ]);
@@ -176,10 +303,22 @@ describe('NotificationsService', () => {
         },
       ]);
 
-      expect(notificationCreateManyMock).not.toHaveBeenCalled();
+      expect(notificationCreateManyAndReturnMock).not.toHaveBeenCalled();
 
+      const createdAt = new Date('2026-06-15T12:00:00.000Z');
       notificationFindManyMock.mockResolvedValueOnce([]);
-      notificationCreateManyMock.mockResolvedValueOnce({ count: 1 });
+      notificationCreateManyAndReturnMock.mockResolvedValueOnce([
+        {
+          id: 'n-chat',
+          userId: 'u-1',
+          type: 'chat.message',
+          title: 'msg',
+          body: 'explicit body',
+          link: '/messages?id=c-1',
+          readAt: null,
+          createdAt,
+        },
+      ]);
 
       await service.notify([
         {
@@ -192,7 +331,7 @@ describe('NotificationsService', () => {
         },
       ]);
 
-      expect(notificationCreateManyMock).toHaveBeenCalledWith({
+      expect(notificationCreateManyAndReturnMock).toHaveBeenCalledWith({
         data: [
           {
             userId: 'u-1',
@@ -203,7 +342,162 @@ describe('NotificationsService', () => {
             targetKey: 'c-1',
           },
         ],
+        select: {
+          userId: true,
+          ...notificationSelect,
+        },
       });
+      expect(userFindManyMock).not.toHaveBeenCalled();
+      expect(emailSendMailMock).not.toHaveBeenCalled();
+    });
+
+    it('respects user email preferences (master toggle and per-type toggle) and isolates email errors from in-app delivery', async () => {
+      const createdAt = new Date('2026-06-15T12:00:00.000Z');
+      notificationFindManyMock.mockResolvedValueOnce([]);
+      notificationCreateManyAndReturnMock.mockResolvedValueOnce([
+        {
+          id: 'n-a',
+          userId: 'u-disabled-all',
+          type: 'report.received',
+          title: '收到汇报',
+          body: '周报',
+          link: '/reports?id=r-1',
+          readAt: null,
+          createdAt,
+        },
+        {
+          id: 'n-b',
+          userId: 'u-disabled-type',
+          type: 'report.received',
+          title: '收到汇报',
+          body: '周报',
+          link: '/reports?id=r-1',
+          readAt: null,
+          createdAt,
+        },
+        {
+          id: 'n-c',
+          userId: 'u-enabled',
+          type: 'report.received',
+          title: '收到汇报',
+          body: '周报',
+          link: '/reports?id=r-1',
+          readAt: null,
+          createdAt,
+        },
+      ]);
+      userFindManyMock.mockResolvedValueOnce([
+        {
+          id: 'u-disabled-all',
+          username: 'a',
+          email: 'a@lab.local',
+          emailPreference: {
+            enabled: false,
+            taskAssigned: true,
+            approvalPending: true,
+            approvalResult: true,
+            overdueReminder: true,
+            reportReceived: true,
+            announcement: true,
+          },
+        },
+        {
+          id: 'u-disabled-type',
+          username: 'b',
+          email: 'b@lab.local',
+          emailPreference: {
+            enabled: true,
+            taskAssigned: true,
+            approvalPending: true,
+            approvalResult: true,
+            overdueReminder: true,
+            reportReceived: false,
+            announcement: true,
+          },
+        },
+        {
+          id: 'u-enabled',
+          username: 'c',
+          email: 'c@lab.local',
+          emailPreference: {
+            enabled: true,
+            taskAssigned: false,
+            approvalPending: false,
+            approvalResult: false,
+            overdueReminder: false,
+            reportReceived: true,
+            announcement: false,
+          },
+        },
+      ]);
+      emailSendMailMock.mockRejectedValueOnce(new Error('SMTP exploded'));
+
+      await expect(
+        service.notify([
+          {
+            userId: 'u-disabled-all',
+            type: 'report.received',
+            title: '收到汇报',
+            body: '周报',
+            link: '/reports?id=r-1',
+            targetKey: 'r-1',
+          },
+          {
+            userId: 'u-disabled-type',
+            type: 'report.received',
+            title: '收到汇报',
+            body: '周报',
+            link: '/reports?id=r-1',
+            targetKey: 'r-1',
+          },
+          {
+            userId: 'u-enabled',
+            type: 'report.received',
+            title: '收到汇报',
+            body: '周报',
+            link: '/reports?id=r-1',
+            targetKey: 'r-1',
+          },
+        ]),
+      ).resolves.toBeUndefined();
+
+      expect(emitToUserMock).toHaveBeenCalledTimes(3);
+      expect(emailSendMailMock).toHaveBeenCalledTimes(1);
+      expect(emailSendMailMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          to: 'c@lab.local',
+          type: 'report.received',
+          userId: 'u-enabled',
+        }),
+      );
+
+      // Even if user lookup throws inside dispatchEmails, notify must not reject
+      notificationFindManyMock.mockResolvedValueOnce([]);
+      notificationCreateManyAndReturnMock.mockResolvedValueOnce([
+        {
+          id: 'n-d',
+          userId: 'u-enabled',
+          type: 'approval.pending',
+          title: '待审批',
+          body: '',
+          link: '/approvals?id=a-1',
+          readAt: null,
+          createdAt,
+        },
+      ]);
+      userFindManyMock.mockRejectedValueOnce(new Error('DB temporarily down'));
+
+      await expect(
+        service.notify([
+          {
+            userId: 'u-enabled',
+            type: 'approval.pending',
+            title: '待审批',
+            link: '/approvals?id=a-1',
+            targetKey: 'a-1',
+          },
+        ]),
+      ).resolves.toBeUndefined();
     });
   });
 
@@ -213,7 +507,7 @@ describe('NotificationsService', () => {
 
       expect(projectFindManyMock).not.toHaveBeenCalled();
       expect(notificationFindManyMock).not.toHaveBeenCalled();
-      expect(notificationCreateManyMock).not.toHaveBeenCalled();
+      expect(notificationCreateManyAndReturnMock).not.toHaveBeenCalled();
     });
 
     it('emits overdue.task, overdue.milestone, and overdue.project for every owner and ignores non-overdue items', async () => {
@@ -281,7 +575,7 @@ describe('NotificationsService', () => {
       notificationFindManyMock.mockResolvedValue([
         { userId: 'u-owner-1', type: 'overdue.task', targetKey: 't-overdue' },
       ]);
-      notificationCreateManyMock.mockResolvedValue({ count: 5 });
+      notificationCreateManyAndReturnMock.mockResolvedValue([]);
 
       await service.ensureForProjects(['p-1', 'p-planning']);
 
@@ -310,7 +604,7 @@ describe('NotificationsService', () => {
         },
       });
 
-      expect(notificationCreateManyMock).toHaveBeenCalledWith({
+      expect(notificationCreateManyAndReturnMock).toHaveBeenCalledWith({
         data: [
           {
             userId: 'u-owner-2',
@@ -353,6 +647,10 @@ describe('NotificationsService', () => {
             targetKey: 'p-1',
           },
         ],
+        select: {
+          userId: true,
+          ...notificationSelect,
+        },
       });
     });
 
@@ -387,11 +685,11 @@ describe('NotificationsService', () => {
         },
       ]);
       notificationFindManyMock.mockResolvedValueOnce([]);
-      notificationCreateManyMock.mockResolvedValueOnce({ count: 1 });
+      notificationCreateManyAndReturnMock.mockResolvedValueOnce([]);
 
       await service.ensureForProjects(['p-paused', 'p-no-owner']);
 
-      expect(notificationCreateManyMock).toHaveBeenCalledWith({
+      expect(notificationCreateManyAndReturnMock).toHaveBeenCalledWith({
         data: [
           {
             userId: 'u-1',
@@ -402,6 +700,10 @@ describe('NotificationsService', () => {
             targetKey: 'p-paused',
           },
         ],
+        select: {
+          userId: true,
+          ...notificationSelect,
+        },
       });
     });
 
@@ -423,7 +725,7 @@ describe('NotificationsService', () => {
       await service.ensureForProjects(['p-done']);
 
       expect(notificationFindManyMock).not.toHaveBeenCalled();
-      expect(notificationCreateManyMock).not.toHaveBeenCalled();
+      expect(notificationCreateManyAndReturnMock).not.toHaveBeenCalled();
     });
   });
 
@@ -561,6 +863,111 @@ describe('NotificationsService', () => {
         where: { userId: 'u-1', readAt: null },
         data: { readAt: expect.any(Date) as unknown },
       });
+    });
+  });
+
+  describe('email preferences, status, and test email', () => {
+    it('returns default email preferences when no DB record exists and persisted row when present', async () => {
+      emailPrefFindUniqueMock.mockResolvedValueOnce(null);
+      await expect(service.getEmailPreferences('u-1')).resolves.toEqual({
+        enabled: true,
+        taskAssigned: true,
+        approvalPending: true,
+        approvalResult: true,
+        overdueReminder: true,
+        reportReceived: true,
+        announcement: true,
+      });
+
+      const saved = {
+        enabled: true,
+        taskAssigned: false,
+        approvalPending: true,
+        approvalResult: false,
+        overdueReminder: true,
+        reportReceived: true,
+        announcement: false,
+      };
+      emailPrefFindUniqueMock.mockResolvedValueOnce(saved);
+      await expect(service.getEmailPreferences('u-1')).resolves.toEqual(saved);
+    });
+
+    it('upserts partial email preference updates cleanly', async () => {
+      const updated = {
+        enabled: true,
+        taskAssigned: false,
+        approvalPending: true,
+        approvalResult: false,
+        overdueReminder: true,
+        reportReceived: true,
+        announcement: true,
+      };
+      emailPrefUpsertMock.mockResolvedValue(updated);
+
+      await expect(
+        service.updateEmailPreferences('u-1', {
+          taskAssigned: false,
+          approvalResult: false,
+        }),
+      ).resolves.toEqual(updated);
+
+      expect(emailPrefUpsertMock).toHaveBeenCalledWith({
+        where: { userId: 'u-1' },
+        create: {
+          userId: 'u-1',
+          enabled: true,
+          taskAssigned: false,
+          approvalPending: true,
+          approvalResult: false,
+          overdueReminder: true,
+          reportReceived: true,
+          announcement: true,
+        },
+        update: {
+          taskAssigned: false,
+          approvalResult: false,
+        },
+        select: emailPrefSelect,
+      });
+    });
+
+    it('delegates getEmailStatus to EmailService', () => {
+      emailGetStatusMock.mockReturnValue({ configured: false });
+      expect(service.getEmailStatus()).toEqual({ configured: false });
+      expect(emailGetStatusMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('sendTestEmail uses explicit recipient, falls back to user email, and rejects missing user', async () => {
+      await expect(
+        service.sendTestEmail('u-admin', ' smtp-check@e2e.local '),
+      ).resolves.toEqual({
+        sent: false,
+        skipped: true,
+        reason: 'SMTP not configured',
+      });
+      expect(userFindUniqueMock).not.toHaveBeenCalled();
+      expect(emailSendMailMock).toHaveBeenCalledWith({
+        to: 'smtp-check@e2e.local',
+        subject: '[项目管理平台] 邮件通知测试',
+        text: '这是一封来自项目管理平台的 SMTP 测试邮件。如果您收到此邮件，说明邮件通知服务已配置成功。',
+        type: 'email.test',
+        userId: 'u-admin',
+      });
+
+      userFindUniqueMock.mockResolvedValueOnce({ email: 'admin@lab.local' });
+      await service.sendTestEmail('u-admin');
+      expect(userFindUniqueMock).toHaveBeenCalledWith({
+        where: { id: 'u-admin' },
+        select: { email: true },
+      });
+      expect(emailSendMailMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ to: 'admin@lab.local', userId: 'u-admin' }),
+      );
+
+      userFindUniqueMock.mockResolvedValueOnce(null);
+      await expect(service.sendTestEmail('u-missing')).rejects.toThrow(
+        new NotFoundException('用户不存在'),
+      );
     });
   });
 });

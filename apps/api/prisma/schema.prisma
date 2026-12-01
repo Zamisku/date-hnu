@@ -52,12 +52,21 @@ model User {
   announcementReads AnnouncementRead[]
   applications Approval[] @relation("ApprovalApplicant")
   approvalsToReview Approval[] @relation("ApprovalApprover")
+  approvalAssignments ApprovalAssignee[] @relation("ApprovalStepAssignee")
+  delegatedApprovals ApprovalAssignee[] @relation("ApprovalDelegatedFrom")
+  approvalActionLogs ApprovalActionLog[] @relation("ApprovalLogActor")
+  documents    Document[]
+  attachments  Attachment[]
   conversationsLow Conversation[] @relation("ConvLow")
   conversationsHigh Conversation[] @relation("ConvHigh")
+  ownedConversations Conversation[] @relation("ConvOwner")
+  conversationMemberships ConversationMember[]
   sentMessages Message[]
   reportsWritten Report[] @relation("ReportAuthor")
   reportsReceived Report[] @relation("ReportRecipient")
   personalTasks PersonalTask[]
+  emailPreference EmailPreference?
+  emailLogs    EmailLog[]
   createdAt    DateTime   @default(now()) @map("created_at")
   updatedAt    DateTime   @updatedAt @map("updated_at")
 
@@ -189,6 +198,7 @@ model Project {
   members     ProjectMember[]
   tasks       Task[]
   milestones  Milestone[]
+  documents   Document[]
   bounty      Bounty?
   createdAt   DateTime        @default(now()) @map("created_at")
   updatedAt   DateTime        @updatedAt @map("updated_at")
@@ -226,6 +236,7 @@ model Task {
   description String       @default("")
   status      TaskStatus   @default(todo)
   priority    TaskPriority @default(mid)
+  startDate   DateTime?    @map("start_date") @db.Date
   dueDate     DateTime?    @map("due_date") @db.Date
   progress    Int          @default(0)
   sortOrder   Int          @default(0) @map("sort_order")
@@ -243,6 +254,7 @@ model Milestone {
   projectId String    @map("project_id")
   project   Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
   name      String
+  startDate DateTime? @map("start_date") @db.Date
   dueDate   DateTime? @map("due_date") @db.Date
   sortOrder Int       @default(0) @map("sort_order")
   tasks     Task[]
@@ -336,43 +348,149 @@ enum ApprovalStatus {
   cancelled
 }
 
-/// 一级办事审批。approval.submit（实验室成员及以上）发起，指定一名有 approval.review 的人。
+enum ApprovalStepMode {
+  single
+  countersign
+  or_sign
+}
+
+enum ApprovalStepStatus {
+  waiting
+  pending
+  approved
+  rejected
+  cancelled
+}
+
+enum ApprovalAssigneeStatus {
+  pending
+  approved
+  rejected
+  delegated
+  skipped
+}
+
+/// 办事审批（支持多级审批、会签、或签、加签、转签）。
 model Approval {
-  id          String         @id @default(uuid())
-  type        ApprovalType
-  title       String
-  content     String         @default("")
-  startDate   DateTime?      @map("start_date") @db.Date
-  endDate     DateTime?      @map("end_date") @db.Date
-  status      ApprovalStatus @default(pending)
-  applicantId String         @map("applicant_id")
-  applicant   User           @relation("ApprovalApplicant", fields: [applicantId], references: [id])
-  approverId  String         @map("approver_id")
-  approver    User           @relation("ApprovalApprover", fields: [approverId], references: [id])
-  comment     String         @default("")
-  decidedAt   DateTime?      @map("decided_at")
-  createdAt   DateTime       @default(now()) @map("created_at")
+  id               String              @id @default(uuid())
+  type             ApprovalType
+  title            String
+  content          String              @default("")
+  startDate        DateTime?           @map("start_date") @db.Date
+  endDate          DateTime?           @map("end_date") @db.Date
+  status           ApprovalStatus      @default(pending)
+  applicantId      String              @map("applicant_id")
+  applicant        User                @relation("ApprovalApplicant", fields: [applicantId], references: [id])
+  approverId       String?             @map("approver_id")
+  approver         User?               @relation("ApprovalApprover", fields: [approverId], references: [id])
+  currentStepOrder Int                 @default(1) @map("current_step_order")
+  comment          String              @default("")
+  decidedAt        DateTime?           @map("decided_at")
+  steps            ApprovalStep[]
+  actionLogs       ApprovalActionLog[]
+  createdAt        DateTime            @default(now()) @map("created_at")
 
   @@index([applicantId])
   @@index([approverId, status])
   @@map("approvals")
 }
 
-/// 两人一条会话。userLowId < userHighId，避免同一对人建两次。
+model ApprovalStep {
+  id         String             @id @default(uuid())
+  approvalId String             @map("approval_id")
+  approval   Approval           @relation(fields: [approvalId], references: [id], onDelete: Cascade)
+  stepOrder  Int                @map("step_order")
+  name       String             @default("")
+  mode       ApprovalStepMode   @default(single)
+  status     ApprovalStepStatus @default(waiting)
+  assignees  ApprovalAssignee[]
+  createdAt  DateTime           @default(now()) @map("created_at")
+
+  @@index([approvalId, stepOrder])
+  @@map("approval_steps")
+}
+
+model ApprovalAssignee {
+  id              String                 @id @default(uuid())
+  stepId          String                 @map("step_id")
+  step            ApprovalStep           @relation(fields: [stepId], references: [id], onDelete: Cascade)
+  userId          String                 @map("user_id")
+  user            User                   @relation("ApprovalStepAssignee", fields: [userId], references: [id])
+  delegatedFromId String?                @map("delegated_from_id")
+  delegatedFrom   User?                  @relation("ApprovalDelegatedFrom", fields: [delegatedFromId], references: [id])
+  status          ApprovalAssigneeStatus @default(pending)
+  comment         String                 @default("")
+  decidedAt       DateTime?              @map("decided_at")
+  createdAt       DateTime               @default(now()) @map("created_at")
+
+  @@index([stepId])
+  @@index([userId, status])
+  @@map("approval_assignees")
+}
+
+model ApprovalActionLog {
+  id         String   @id @default(uuid())
+  approvalId String   @map("approval_id")
+  approval   Approval @relation(fields: [approvalId], references: [id], onDelete: Cascade)
+  stepId     String?  @map("step_id")
+  actorId    String   @map("actor_id")
+  actor      User     @relation("ApprovalLogActor", fields: [actorId], references: [id])
+  action     String
+  comment    String   @default("")
+  meta       String   @default("")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@index([approvalId, createdAt])
+  @@map("approval_action_logs")
+}
+
+enum ConversationType {
+  direct
+  group
+}
+
+enum ConversationMemberRole {
+  owner
+  member
+}
+
+/// 私聊（direct，userLowId < userHighId）或群聊（group）。
 model Conversation {
-  id            String    @id @default(uuid())
-  userLowId     String    @map("user_low_id")
-  userHighId    String    @map("user_high_id")
-  userLow       User      @relation("ConvLow", fields: [userLowId], references: [id], onDelete: Cascade)
-  userHigh      User      @relation("ConvHigh", fields: [userHighId], references: [id], onDelete: Cascade)
+  id            String               @id @default(uuid())
+  type          ConversationType     @default(direct)
+  name          String?
+  ownerId       String?              @map("owner_id")
+  owner         User?                @relation("ConvOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  userLowId     String?              @map("user_low_id")
+  userHighId    String?              @map("user_high_id")
+  userLow       User?                @relation("ConvLow", fields: [userLowId], references: [id], onDelete: Cascade)
+  userHigh      User?                @relation("ConvHigh", fields: [userHighId], references: [id], onDelete: Cascade)
+  members       ConversationMember[]
   messages      Message[]
-  lastMessageAt DateTime  @default(now()) @map("last_message_at")
-  createdAt     DateTime  @default(now()) @map("created_at")
+  lastMessageAt DateTime             @default(now()) @map("last_message_at")
+  createdAt     DateTime             @default(now()) @map("created_at")
+  updatedAt     DateTime             @default(now()) @updatedAt @map("updated_at")
 
   @@unique([userLowId, userHighId])
   @@index([userLowId])
   @@index([userHighId])
+  @@index([ownerId])
+  @@index([type])
   @@map("conversations")
+}
+
+model ConversationMember {
+  conversationId String                 @map("conversation_id")
+  userId         String                 @map("user_id")
+  role           ConversationMemberRole @default(member)
+  joinedAt       DateTime               @default(now()) @map("joined_at")
+  lastReadAt     DateTime?              @map("last_read_at")
+  conversation   Conversation           @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user           User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([conversationId, userId])
+  @@index([userId])
+  @@map("conversation_members")
 }
 
 model Message {
@@ -428,4 +546,84 @@ model PersonalTask {
 
   @@index([ownerId, status])
   @@map("personal_tasks")
+}
+
+enum EmailLogStatus {
+  sent
+  skipped
+  failed
+}
+
+model EmailPreference {
+  id              String   @id @default(uuid())
+  userId          String   @unique @map("user_id")
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  enabled         Boolean  @default(true)
+  taskAssigned    Boolean  @default(true) @map("task_assigned")
+  approvalPending Boolean  @default(true) @map("approval_pending")
+  approvalResult  Boolean  @default(true) @map("approval_result")
+  overdueReminder Boolean  @default(true) @map("overdue_reminder")
+  reportReceived  Boolean  @default(true) @map("report_received")
+  announcement    Boolean  @default(true)
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  @@map("email_preferences")
+}
+
+model EmailLog {
+  id        String         @id @default(uuid())
+  userId    String?        @map("user_id")
+  user      User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
+  to        String
+  subject   String
+  type      String         @default("")
+  status    EmailLogStatus
+  reason    String         @default("")
+  createdAt DateTime       @default(now()) @map("created_at")
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+  @@map("email_logs")
+}
+
+model Document {
+  id        String   @id @default(uuid())
+  title     String
+  content   String   @default("")
+  projectId String?  @map("project_id")
+  project   Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  authorId  String   @map("author_id")
+  author    User     @relation(fields: [authorId], references: [id])
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([projectId])
+  @@index([authorId])
+  @@map("documents")
+}
+
+enum AttachmentEntityType {
+  task
+  project
+  approval
+  report
+  document
+}
+
+model Attachment {
+  id           String               @id @default(uuid())
+  originalName String               @map("original_name")
+  storedName   String               @unique @map("stored_name")
+  mimeType     String               @map("mime_type")
+  size         Int
+  entityType   AttachmentEntityType @map("entity_type")
+  entityId     String               @map("entity_id")
+  uploaderId   String               @map("uploader_id")
+  uploader     User                 @relation(fields: [uploaderId], references: [id])
+  createdAt    DateTime             @default(now()) @map("created_at")
+
+  @@index([entityType, entityId])
+  @@index([uploaderId])
+  @@map("attachments")
 }
