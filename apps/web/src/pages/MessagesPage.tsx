@@ -1,19 +1,6 @@
-import { PlusOutlined, TeamOutlined } from '@ant-design/icons';
+import { TeamOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  Button,
-  Drawer,
-  Form,
-  Input,
-  List,
-  Modal,
-  Popconfirm,
-  Select,
-  Space,
-  Tag,
-  Typography,
-  message,
-} from 'antd';
+import { Button, Drawer, Form, Input, List, Modal, Popconfirm, Select, Space, Tag, Typography, message } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -25,8 +12,10 @@ import {
   type MessageView,
 } from '../api/conversations';
 import { usersApi } from '../api/users';
+import { ArrowUpIcon, ChatIcon, PlusIcon, SearchIcon } from '../components/Icons';
 import { getSocket } from '../lib/socket';
 import { useAuth } from '../store/auth';
+import styles from './MessagesPage.module.css';
 
 function isGroupConversation(conv: ConversationView): boolean {
   return conv.type === 'group';
@@ -49,13 +38,24 @@ function conversationLastBody(conv: ConversationView): string {
   return conv.lastMessage?.body ?? conv.lastBody ?? '';
 }
 
+function conversationTime(conv: ConversationView): string {
+  const raw = conv.lastMessage?.createdAt ?? conv.lastMessageAt ?? conv.updatedAt;
+  if (!raw) return '';
+  const value = dayjs(raw);
+  return value.isSame(dayjs(), 'day') ? value.format('HH:mm') : value.format('MM-DD');
+}
+
 export function MessagesPage() {
   const me = useAuth((s) => s.user);
   const queryClient = useQueryClient();
   const [params, setParams] = useSearchParams();
   const [draft, setDraft] = useState('');
+  const [query, setQuery] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
   const [createPickerQuery, setCreatePickerQuery] = useState('');
+  const [dmOpen, setDmOpen] = useState(false);
+  const [dmQuery, setDmQuery] = useState('');
+  const [dmUserId, setDmUserId] = useState<string>();
   const [membersOpen, setMembersOpen] = useState(false);
   const [addPickerQuery, setAddPickerQuery] = useState('');
   const [addUserIds, setAddUserIds] = useState<string[]>([]);
@@ -80,6 +80,12 @@ export function MessagesPage() {
     queryKey: ['users-picker', 'create-group', createPickerQuery],
     queryFn: () => usersApi.picker(createPickerQuery),
     enabled: createOpen,
+  });
+
+  const dmPicker = useQuery({
+    queryKey: ['users-picker', 'create-dm', dmQuery],
+    queryFn: () => usersApi.picker(dmQuery),
+    enabled: dmOpen,
   });
 
   const current = useMemo(
@@ -205,6 +211,19 @@ export function MessagesPage() {
     onError: (error) => message.error(errorMessage(error)),
   });
 
+  const openDmMut = useMutation({
+    mutationFn: (userId: string) => conversationsApi.open(userId),
+    onSuccess: (created) => {
+      message.success('已打开私聊');
+      setDmOpen(false);
+      setDmQuery('');
+      setDmUserId(undefined);
+      void queryClient.invalidateQueries({ queryKey: ['conversations'] });
+      setParams({ id: created.id });
+    },
+    onError: (error) => message.error(errorMessage(error)),
+  });
+
   const addMembersMut = useMutation({
     mutationFn: (vars: { conversationId: string; userIds: string[] }) =>
       conversationsApi.addMembers(vars.conversationId, vars.userIds),
@@ -274,6 +293,14 @@ export function MessagesPage() {
     [createPicker.data, me?.id],
   );
 
+  const dmOptions = useMemo(
+    () =>
+      (dmPicker.data ?? [])
+        .filter((u) => u.id !== me?.id)
+        .map((u) => ({ value: u.id, label: `${u.username} (${u.email})` })),
+    [dmPicker.data, me?.id],
+  );
+
   const addMemberOptions = useMemo(
     () =>
       (addMemberPicker.data ?? [])
@@ -282,146 +309,185 @@ export function MessagesPage() {
     [addMemberPicker.data, existingMemberIds],
   );
 
+  const visibleConversations = useMemo(() => {
+    const items = list.data ?? [];
+    const q = query.trim().toLowerCase();
+    if (!q) return items;
+    return items.filter((item) => {
+      const title = conversationTitle(item, me?.id).toLowerCase();
+      const body = conversationLastBody(item).toLowerCase();
+      return title.includes(q) || body.includes(q);
+    });
+  }, [list.data, query, me?.id]);
+
   const currentMemberCount = current?.members?.length ?? 0;
 
-  return (
-    <div style={{ display: 'flex', gap: 16, minHeight: 520 }}>
-      <div style={{ width: 280, borderRight: '1px solid #30363d', paddingRight: 12 }}>
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            marginBottom: 8,
-          }}
-        >
-          <Typography.Text strong>会话列表</Typography.Text>
-          <Button
-            type="primary"
-            size="small"
-            icon={<PlusOutlined />}
-            onClick={() => setCreateOpen(true)}
-          >
-            新建群聊
-          </Button>
-        </div>
-        <List
-          dataSource={list.data ?? []}
-          locale={{ emptyText: '还没有会话。从通讯录发起私聊或新建群聊。' }}
-          renderItem={(item) => {
-            const unread = conversationUnread(item);
-            const title = conversationTitle(item, me?.id);
-            const group = isGroupConversation(item);
-            const memberCount = item.members?.length ?? 0;
-            return (
-              <List.Item
-                style={{
-                  cursor: 'pointer',
-                  background: item.id === openId ? 'rgba(255,255,255,0.08)' : undefined,
-                  paddingInline: 8,
-                }}
-                onClick={() => selectConversation(item)}
-              >
-                <List.Item.Meta
-                  title={
-                    <Space size={4} wrap>
-                      {group && <Tag style={{ marginInlineEnd: 0 }}>群聊</Tag>}
-                      <span>{title}</span>
-                      {group && memberCount > 0 && (
-                        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                          ({memberCount})
-                        </Typography.Text>
-                      )}
-                      {unread > 0 && <span>（{unread}）</span>}
-                    </Space>
-                  }
-                  description={conversationLastBody(item) || '还没有消息'}
-                />
-              </List.Item>
-            );
-          }}
-        />
-      </div>
+  function submitDraft(raw: string) {
+    const text = raw.trim();
+    if (!text || !openId) return;
+    sendMut.mutate(text);
+  }
 
-      <div style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            marginBottom: 12,
-          }}
-        >
-          <Space size={8}>
-            <Typography.Title level={5} style={{ margin: 0 }}>
+  return (
+    <div className={styles.split}>
+      <aside className={styles.rail}>
+        <div className={styles.railHead}>
+          <div className={styles.railTitleRow}>
+            <h2 className={styles.railTitle}>会话列表</h2>
+          </div>
+          <div className={styles.railActions}>
+            <button type="button" className={styles.pillGhost} onClick={() => setDmOpen(true)}>
+              <ChatIcon width={14} height={14} />
+              新建私信
+            </button>
+            <button type="button" className={styles.pill} onClick={() => setCreateOpen(true)}>
+              <PlusIcon width={14} height={14} />
+              新建群聊
+            </button>
+          </div>
+          <label className={styles.search}>
+            <SearchIcon width={14} height={14} />
+            <input
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="搜索会话"
+              aria-label="搜索会话"
+            />
+          </label>
+        </div>
+        <div className={styles.list}>
+          {visibleConversations.length === 0 ? (
+            <p className={styles.empty}>还没有会话。从通讯录发起私聊或新建群聊。</p>
+          ) : (
+            visibleConversations.map((item) => {
+              const unread = conversationUnread(item);
+              const title = conversationTitle(item, me?.id);
+              const group = isGroupConversation(item);
+              const memberCount = item.members?.length ?? 0;
+              const active = item.id === openId;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={active ? `${styles.conv} ${styles.convActive}` : styles.conv}
+                  aria-current={active ? 'true' : undefined}
+                  onClick={() => selectConversation(item)}
+                >
+                  <span className={styles.convTop}>
+                    {group ? <span className={styles.kind}>群聊</span> : null}
+                    <span className={styles.convName}>{title}</span>
+                    {group && memberCount > 0 ? <span className={styles.kind}>{memberCount}</span> : null}
+                    {unread > 0 ? <span className={styles.badge}>{unread > 99 ? '99+' : unread}</span> : null}
+                    <span className={`${styles.convTime} mono tabular-nums`}>{conversationTime(item)}</span>
+                  </span>
+                  <span className={styles.snippet}>{conversationLastBody(item) || '还没有消息'}</span>
+                </button>
+              );
+            })
+          )}
+        </div>
+      </aside>
+
+      <section className={styles.thread}>
+        <header className={styles.threadHead}>
+          <div>
+            <h2 className={styles.threadTitle}>
               {current ? conversationTitle(current, me?.id) : '选择一个会话'}
-            </Typography.Title>
-            {isCurrentGroup && (
-              <Typography.Text type="secondary">（{currentMemberCount} 人）</Typography.Text>
-            )}
-          </Space>
-          {isCurrentGroup && (
+              {isCurrentGroup ? <span className={styles.threadMeta}>{currentMemberCount} 人</span> : null}
+            </h2>
+          </div>
+          {isCurrentGroup ? (
             <Button icon={<TeamOutlined />} onClick={() => setMembersOpen(true)}>
               群成员 ({currentMemberCount})
             </Button>
-          )}
-        </div>
+          ) : null}
+        </header>
 
-        <div style={{ flex: 1, overflow: 'auto', marginBottom: 12 }}>
-          {(thread.data ?? []).map((item) => {
-            const isMine = item.senderId === me?.id;
-            const senderName =
-              item.sender?.username ??
-              memberNameById.get(item.senderId) ??
-              (isMine ? me?.username : current?.other?.username);
-            return (
-              <div
-                key={item.id}
-                style={{ textAlign: isMine ? 'right' : 'left', marginBottom: 10 }}
-              >
-                {isCurrentGroup && senderName && (
-                  <div style={{ fontSize: 12, color: '#8b949e', marginBottom: 2 }}>
-                    {senderName}
+        {openId ? (
+          <div className={styles.scroller}>
+            {(thread.data ?? []).map((item) => {
+              const isMine = item.senderId === me?.id;
+              const senderName =
+                item.sender?.username ??
+                memberNameById.get(item.senderId) ??
+                (isMine ? me?.username : current?.other?.username);
+              return (
+                <div key={item.id} className={isMine ? `${styles.msg} ${styles.msgMine}` : styles.msg}>
+                  {isCurrentGroup && senderName ? <div className={styles.sender}>{senderName}</div> : null}
+                  <div className={isMine ? `${styles.bubble} ${styles.bubbleMine}` : `${styles.bubble} ${styles.bubbleOther}`}>
+                    {item.body}
                   </div>
-                )}
-                <div
-                  style={{
-                    display: 'inline-block',
-                    maxWidth: '70%',
-                    padding: '8px 12px',
-                    borderRadius: 6,
-                    background: isMine ? '#f0f6fc' : 'transparent',
-                    color: isMine ? '#010409' : '#f0f6fc',
-                    border: isMine ? '1px solid transparent' : '1px solid #30363d',
-                    whiteSpace: 'pre-wrap',
-                    textAlign: 'left',
-                  }}
-                >
-                  {item.body}
+                  <div className={`${styles.stamp} mono tabular-nums`}>{dayjs(item.createdAt).format('MM-DD HH:mm')}</div>
                 </div>
-                <div style={{ fontSize: 12, color: '#8b949e' }}>
-                  {dayjs(item.createdAt).format('MM-DD HH:mm')}
-                </div>
-              </div>
-            );
-          })}
-          <div ref={threadEndRef} />
-        </div>
-
-        {openId && (
-          <Input.Search
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-            placeholder="输入消息"
-            enterButton="发送"
-            onSearch={(value) => {
-              const text = value.trim();
-              if (text) sendMut.mutate(text);
-            }}
-            loading={sendMut.isPending}
-          />
+              );
+            })}
+            <div ref={threadEndRef} />
+          </div>
+        ) : (
+          <div className={styles.blank}>从左侧选择会话，或新建私信与群聊</div>
         )}
-      </div>
+
+        {openId ? (
+          <form
+            className={styles.composerWrap}
+            onSubmit={(event) => {
+              event.preventDefault();
+              submitDraft(draft);
+            }}
+          >
+            <div className={`omni-shell ${styles.composer}`}>
+              <input
+                value={draft}
+                onChange={(event) => setDraft(event.target.value)}
+                placeholder="输入消息"
+                aria-label="输入消息"
+              />
+              <button
+                type="submit"
+                className={styles.send}
+                aria-label="发送"
+                disabled={!draft.trim() || sendMut.isPending}
+              >
+                <ArrowUpIcon />
+              </button>
+            </div>
+          </form>
+        ) : null}
+      </section>
+
+      <Modal
+        title="新建私信"
+        open={dmOpen}
+        onCancel={() => {
+          setDmOpen(false);
+          setDmQuery('');
+          setDmUserId(undefined);
+        }}
+        footer={null}
+        destroyOnHidden
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <Select
+            showSearch
+            filterOption={false}
+            placeholder="搜索并选择联系人"
+            loading={dmPicker.isFetching}
+            value={dmUserId}
+            onChange={setDmUserId}
+            onSearch={setDmQuery}
+            options={dmOptions}
+          />
+          <Button
+            type="primary"
+            block
+            disabled={!dmUserId}
+            loading={openDmMut.isPending}
+            onClick={() => dmUserId && openDmMut.mutate(dmUserId)}
+          >
+            开始私聊
+          </Button>
+        </div>
+      </Modal>
 
       <Modal
         title="新建群聊"

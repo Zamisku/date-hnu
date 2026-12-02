@@ -1,21 +1,12 @@
 import { PlusOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  Button,
-  Form,
-  Input,
-  Modal,
-  Popconfirm,
-  Select,
-  Space,
-  Table,
-  Tag,
-  message,
-} from 'antd';
-import { useState } from 'react';
+import { Button, Form, Input, Modal, Popconfirm, Select, Space, Table, message } from 'antd';
+import { useMemo, useState } from 'react';
 import { errorMessage } from '../api/client';
 import { departmentsApi } from '../api/directory';
 import { rolesApi, usersApi, type CreateUserInput, type UserView } from '../api/users';
+import { PageShell } from '../components/PageShell';
+import { StatusPill } from '../components/StatusPill';
 import { useAuth } from '../store/auth';
 
 const STATUS_LABEL = { active: '正常', disabled: '已停用' } as const;
@@ -31,6 +22,8 @@ export function UsersPage() {
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<UserView | null>(null);
   const [resetting, setResetting] = useState<UserView | null>(null);
+  const [keyword, setKeyword] = useState('');
+  const [roleCode, setRoleCode] = useState<string>();
 
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ['users'] });
   const fail = (e: unknown) => message.error(errorMessage(e));
@@ -76,73 +69,113 @@ export function UsersPage() {
   });
 
   const roleOptions = (roles.data ?? []).map((r) => ({ value: r.code, label: r.name }));
+  const rows = useMemo(() => {
+    const q = keyword.trim().toLowerCase();
+    return (users.data ?? []).filter((user) => {
+      if (roleCode && !user.roles.some((role) => role.code === roleCode)) return false;
+      if (!q) return true;
+      return [user.username, user.email, user.studentNo ?? ''].join(' ').toLowerCase().includes(q);
+    });
+  }, [keyword, roleCode, users.data]);
 
   return (
-    <>
-      <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'flex-end' }}>
+    <PageShell
+      title="用户管理"
+      subtitle="账号、角色与启停"
+      maxWidth={1120}
+      extra={
         <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreating(true)}>
           新建用户
         </Button>
-      </div>
+      }
+    >
+      <Space style={{ marginBottom: 18 }} wrap>
+        <Input.Search
+          allowClear
+          placeholder="搜索用户名、邮箱或学号"
+          style={{ width: 260 }}
+          onChange={(event) => setKeyword(event.target.value)}
+          aria-label="搜索用户"
+        />
+        <Select
+          allowClear
+          placeholder="全部角色"
+          style={{ width: 180 }}
+          value={roleCode}
+          onChange={setRoleCode}
+          options={roleOptions}
+          aria-label="按角色筛选"
+        />
+      </Space>
 
       <Table<UserView>
         rowKey="id"
         loading={users.isLoading}
-        dataSource={users.data}
+        dataSource={rows}
         pagination={false}
         scroll={{ x: 960 }}
         columns={[
           { title: '用户名', dataIndex: 'username' },
-          { title: '邮箱', dataIndex: 'email' },
-          { title: '学号', dataIndex: 'studentNo', render: (v: string | null) => v || '—' },
-          { title: '部门', render: (_, u) => u.department?.name ?? '-' },
+          {
+            title: '邮箱',
+            dataIndex: 'email',
+            render: (value: string) => <span className="mono">{value}</span>,
+          },
+          {
+            title: '学号',
+            dataIndex: 'studentNo',
+            render: (value: string | null) => <span className="mono tabular-nums">{value || '—'}</span>,
+          },
+          { title: '部门', render: (_, user) => user.department?.name ?? '—' },
           {
             title: '状态',
             dataIndex: 'status',
-            render: (s: UserView['status']) => (
-              <Tag>{STATUS_LABEL[s]}</Tag>
+            render: (status: UserView['status']) => (
+              <StatusPill tone={status === 'active' ? 'ok' : 'neutral'} dot>
+                {STATUS_LABEL[status]}
+              </StatusPill>
             ),
           },
           {
             title: '角色',
-            render: (_, u) =>
+            render: (_, user) =>
               canAssignRoles ? (
                 <Select
                   mode="multiple"
                   size="small"
                   style={{ minWidth: 180 }}
                   options={roleOptions}
-                  value={u.roles.map((r) => r.code)}
-                  onChange={(codes: string[]) => rolesMut.mutate({ id: u.id, roleCodes: codes })}
+                  value={user.roles.map((role) => role.code)}
+                  onChange={(codes: string[]) => rolesMut.mutate({ id: user.id, roleCodes: codes })}
                 />
               ) : (
-                u.roles.map((r) => <Tag key={r.code}>{r.name}</Tag>)
+                <Space size={4} wrap>
+                  {user.roles.map((role) => (
+                    <StatusPill key={role.code} tone="info">
+                      {role.name}
+                    </StatusPill>
+                  ))}
+                </Space>
               ),
           },
           {
             title: '操作',
-            render: (_, u) => (
+            render: (_, user) => (
               <Space>
-                <Button size="small" onClick={() => setEditing(u)}>
+                <Button size="small" onClick={() => setEditing(user)}>
                   编辑
                 </Button>
-                <Button size="small" onClick={() => setResetting(u)}>
+                <Button size="small" onClick={() => setResetting(user)}>
                   重置密码
                 </Button>
-                {u.status === 'active' ? (
-                  <Popconfirm
-                    title={`停用 ${u.username}？`}
-                    onConfirm={() => statusMut.mutate({ id: u.id, status: 'disabled' })}
-                  >
+                {user.status === 'active' ? (
+                  <Popconfirm title={`停用 ${user.username}？`} onConfirm={() => statusMut.mutate({ id: user.id, status: 'disabled' })}>
                     <Button size="small" danger>
                       停用
                     </Button>
                   </Popconfirm>
                 ) : (
-                  <Button
-                    size="small"
-                    onClick={() => statusMut.mutate({ id: u.id, status: 'active' })}
-                  >
+                  <Button size="small" onClick={() => statusMut.mutate({ id: user.id, status: 'active' })}>
                     启用
                   </Button>
                 )}
@@ -153,11 +186,7 @@ export function UsersPage() {
       />
 
       <Modal title="新建用户" open={creating} onCancel={() => setCreating(false)} footer={null} destroyOnHidden>
-        <Form<CreateUserInput>
-          layout="vertical"
-          initialValues={{ roleCodes: ['user'] }}
-          onFinish={(v) => createMut.mutate(v)}
-        >
+        <Form<CreateUserInput> layout="vertical" initialValues={{ roleCodes: ['user'] }} onFinish={(v) => createMut.mutate(v)}>
           <Form.Item
             name="username"
             label="用户名"
@@ -222,6 +251,6 @@ export function UsersPage() {
           </Button>
         </Form>
       </Modal>
-    </>
+    </PageShell>
   );
 }

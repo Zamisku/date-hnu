@@ -2,7 +2,7 @@ import { BellOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Badge, Button, Empty, Popover, Typography } from 'antd';
 import dayjs from 'dayjs';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { notificationsApi, type NotificationView } from '../api/notifications';
 import { getSocket } from '../lib/socket';
@@ -12,6 +12,7 @@ export function NotificationBell() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const userId = useAuth((s) => s.user?.id);
+  const [hoverId, setHoverId] = useState<string | null>(null);
   const unread = useQuery({
     queryKey: ['notifications', 'unread'],
     queryFn: notificationsApi.unreadCount,
@@ -55,10 +56,19 @@ export function NotificationBell() {
     <Popover
       trigger="click"
       placement="bottomRight"
+      styles={{
+        container: {
+          background: 'var(--bg-surface)',
+          color: 'var(--ink-1)',
+          boxShadow: 'var(--shadow-float)',
+        },
+      }}
       content={
         <div style={{ width: 320 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <Typography.Text strong>通知</Typography.Text>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+            <Typography.Text strong style={{ color: 'var(--ink-1)' }}>
+              通知
+            </Typography.Text>
             <Button type="link" size="small" onClick={() => void markAll()} disabled={!(unread.data ?? 0)}>
               全部已读
             </Button>
@@ -70,15 +80,19 @@ export function NotificationBell() {
               <div
                 key={n.id}
                 onClick={() => void open(n)}
+                onMouseEnter={() => setHoverId(n.id)}
+                onMouseLeave={() => setHoverId((current) => (current === n.id ? null : current))}
                 style={{
-                  padding: '8px 0',
+                  padding: '8px 8px',
                   cursor: 'pointer',
-                  borderTop: '1px solid #30363d',
+                  borderTop: '1px solid var(--hairline)',
+                  borderRadius: 8,
+                  background: hoverId === n.id ? 'var(--bg-hover)' : 'transparent',
                   opacity: n.readAt ? 0.55 : 1,
                 }}
               >
-                <div>{n.title}</div>
-                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                <div style={{ color: 'var(--ink-1)' }}>{n.title}</div>
+                <Typography.Text type="secondary" style={{ fontSize: 12, color: 'var(--ink-3)' }}>
                   {dayjs(n.createdAt).format('MM-DD HH:mm')}
                 </Typography.Text>
               </div>
@@ -87,9 +101,11 @@ export function NotificationBell() {
         </div>
       }
     >
-      <Badge count={unread.data ?? 0} size="small">
-        <BellOutlined style={{ fontSize: 18, cursor: 'pointer' }} />
-      </Badge>
+      <button type="button" className="icon-btn" aria-label="通知">
+        <Badge count={unread.data ?? 0} size="small">
+          <BellOutlined style={{ fontSize: 18 }} />
+        </Badge>
+      </button>
     </Popover>
   );
 }

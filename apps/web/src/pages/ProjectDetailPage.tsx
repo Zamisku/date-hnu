@@ -1,9 +1,8 @@
-import { GithubOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, Card, DatePicker, Descriptions, Divider, Form, Input, Modal, Popconfirm, Progress, Select, Space, Table, Tabs, Tag, Typography, message } from 'antd';
+import { Button, DatePicker, Form, Input, Modal, Popconfirm, Select, Table, message } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
-import { useParams, useSearchParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { errorMessage } from '../api/client';
 import {
   PROJECT_ROLE_LABEL,
@@ -16,11 +15,35 @@ import {
 import { usersApi } from '../api/users';
 import { AttachmentPanel } from '../components/AttachmentPanel';
 import { GanttChart } from '../components/GanttChart';
+import { GithubIcon } from '../components/Icons';
 import { LocalDocsPanel } from '../components/MarkdownEditor';
+import { PageShell } from '../components/PageShell';
+import { StatusPill, type StatusPillTone } from '../components/StatusPill';
 import { MilestonesTab } from './MilestonesTab';
 import { ProjectDocs } from './ProjectDocs';
 import { ProjectReadme } from './ProjectReadme';
 import { TaskBoard } from './TaskBoard';
+import styles from './ProjectDetailPage.module.css';
+
+const TABS = [
+  { key: 'overview', label: '概览' },
+  { key: 'board', label: '任务' },
+  { key: 'milestones', label: '里程碑' },
+  { key: 'gantt', label: '甘特图' },
+  { key: 'local-docs', label: '站内文档' },
+  { key: 'docs', label: 'GitHub 文档' },
+  { key: 'members', label: '成员' },
+  { key: 'settings', label: '设置' },
+] as const;
+
+type TabKey = (typeof TABS)[number]['key'];
+
+function projectTone(status: ProjectStatus): StatusPillTone {
+  if (status === 'active' || status === 'done') return 'ok';
+  if (status === 'paused') return 'warn';
+  if (status === 'planning') return 'info';
+  return 'neutral';
+}
 
 export function ProjectDetailPage() {
   const { id = '' } = useParams();
@@ -28,7 +51,7 @@ export function ProjectDetailPage() {
   const openTaskId = params.get('task');
   const queryClient = useQueryClient();
   const project = useQuery({ queryKey: ['project', id], queryFn: () => projectsApi.get(id) });
-  const [tab, setTab] = useState(openTaskId ? 'board' : 'board');
+  const [tab, setTab] = useState<TabKey>(openTaskId ? 'board' : 'board');
   useEffect(() => {
     if (openTaskId) setTab('board');
   }, [openTaskId]);
@@ -48,124 +71,156 @@ export function ProjectDetailPage() {
     onError: (e) => message.error(errorMessage(e)),
   });
 
+  if (project.isLoading) {
+    return (
+      <PageShell maxWidth={1200}>
+        <p className={styles.loading}>加载中</p>
+      </PageShell>
+    );
+  }
+
   const p = project.data;
-  if (project.isLoading || !p) return <Card loading />;
+  if (!p) {
+    return (
+      <PageShell maxWidth={1200}>
+        <p className={styles.loading}>{errorMessage(project.error, '项目加载失败')}</p>
+        <button type="button" className={styles.repo} onClick={() => void project.refetch()}>
+          重试
+        </button>
+      </PageShell>
+    );
+  }
 
   const isOwner = p.myRole === 'owner';
   const canEditTasks = p.myRole === 'owner' || p.myRole === 'member';
+  const tabs = TABS.filter((item) => item.key !== 'settings' || isOwner);
+  const when = `${p.startDate ? dayjs(p.startDate).format('YYYY-MM-DD') : '未设开始'} ~ ${
+    p.endDate ? dayjs(p.endDate).format('YYYY-MM-DD') : '未设截止'
+  }`;
 
   return (
-    <>
-      <Space style={{ marginBottom: 16, width: '100%', justifyContent: 'space-between' }}>
-        <Space>
-          <Typography.Title level={4} style={{ margin: 0 }}>
-            {p.name}
-          </Typography.Title>
-          <Tag>{PROJECT_STATUS_LABEL[p.status]}</Tag>
-          {p.myRole && <Tag>{PROJECT_ROLE_LABEL[p.myRole]}</Tag>}
-          {p.overdue && <Tag color="error">逾期</Tag>}
-          {p.githubRepo && (
-            <Button
-              icon={<GithubOutlined />}
-              href={`https://github.com/${p.githubRepo}`}
-              target="_blank"
-              rel="noreferrer"
-            >
-              {p.githubRepo}
-            </Button>
-          )}
+    <PageShell maxWidth={1200}>
+      <header className={styles.head}>
+        <div>
+          <nav className={styles.crumb} aria-label="面包屑">
+            <Link to="/projects">项目</Link>
+            <span aria-hidden="true">/</span>
+            <span>{p.name}</span>
+          </nav>
+          <h1 className={styles.title}>{p.name}</h1>
+          <div className={styles.meta}>
+            <StatusPill tone={projectTone(p.status)} dot>
+              {PROJECT_STATUS_LABEL[p.status]}
+            </StatusPill>
+            {p.myRole && <StatusPill>{PROJECT_ROLE_LABEL[p.myRole]}</StatusPill>}
+            {p.overdue && <StatusPill tone="danger">逾期</StatusPill>}
+            <span className="mono tabular-nums">{when}</span>
+            <span className="mono tabular-nums">{p.members.length} 名成员</span>
+            {p.githubRepo && (
+              <a className={styles.repo} href={`https://github.com/${p.githubRepo}`} target="_blank" rel="noreferrer">
+                <GithubIcon />
+                {p.githubRepo}
+              </a>
+            )}
+          </div>
+        </div>
+        <div className={styles.actions}>
           {isOwner && (
             <Button onClick={() => setLinking(true)}>{p.githubRepo ? '修改关联' : '关联 GitHub'}</Button>
           )}
-        </Space>
-        {isOwner && (
-          <Space>
-            {PROJECT_TRANSITIONS[p.status].map((s) => (
+          {isOwner && <Button onClick={() => setTab('settings')}>编辑</Button>}
+          {isOwner &&
+            PROJECT_TRANSITIONS[p.status].map((s) => (
               <Popconfirm key={s} title={`变更为「${PROJECT_STATUS_LABEL[s]}」？`} onConfirm={() => statusMut.mutate(s)}>
                 <Button loading={statusMut.isPending}>{PROJECT_STATUS_LABEL[s]}</Button>
               </Popconfirm>
             ))}
-          </Space>
-        )}
-      </Space>
+        </div>
+      </header>
 
-      <Tabs
-        activeKey={tab}
-        onChange={setTab}
-        items={[
-          {
-            key: 'board',
-            label: '任务看板',
-            children: (
+      <div className={styles.tabs} role="tablist" aria-label="项目分区">
+        {tabs.map((item) => (
+          <button
+            key={item.key}
+            type="button"
+            role="tab"
+            id={`project-tab-${item.key}`}
+            className={`u-tab${tab === item.key ? ' active' : ''}`}
+            aria-selected={tab === item.key}
+            aria-controls={`project-panel-${item.key}`}
+            onClick={() => setTab(item.key)}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+
+      <div
+        className={styles.panel}
+        role="tabpanel"
+        id={`project-panel-${tab}`}
+        aria-labelledby={`project-tab-${tab}`}
+      >
+        {tab === 'overview' && (
+          <Overview
+            projectId={id}
+            githubRepo={p.githubRepo}
+            progress={p.progress}
+            overdue={p.overdue}
+            description={p.description}
+            startDate={p.startDate}
+            endDate={p.endDate}
+            memberCount={p.members.length}
+            canUpload={canEditTasks}
+            isOwner={isOwner}
+          />
+        )}
+        {tab === 'board' && (
+          <TaskBoard
+            projectId={id}
+            members={p.members}
+            canEdit={canEditTasks}
+            isOwner={isOwner}
+            openTaskId={openTaskId}
+            defaultView="list"
+          />
+        )}
+        {tab === 'milestones' && <MilestonesTab projectId={id} isOwner={isOwner} />}
+        {tab === 'gantt' && <GanttChart projectId={id} />}
+        {tab === 'local-docs' && (
+          <LocalDocsPanel
+            projectId={id}
+            canWrite={canEditTasks}
+            isProjectOwner={isOwner}
+            renderDocFooter={(doc) => (
               <>
-                <TaskBoard projectId={id} members={p.members} canEdit={canEditTasks} isOwner={isOwner} openTaskId={openTaskId} />
-                <ProjectReadme projectId={id} githubRepo={p.githubRepo} />
+                <div className={styles.split} />
+                <AttachmentPanel
+                  entityType="document"
+                  entityId={doc.id}
+                  canUpload={canEditTasks}
+                  canDelete={isOwner ? () => true : undefined}
+                />
               </>
-            ),
-          },
-          { key: 'milestones', label: '里程碑', children: <MilestonesTab projectId={id} isOwner={isOwner} /> },
-          { key: 'gantt', label: '甘特图', children: <GanttChart projectId={id} /> },
-          {
-            key: 'local-docs',
-            label: '站内文档',
-            children: (
-              <LocalDocsPanel
-                projectId={id}
-                canWrite={canEditTasks}
-                isProjectOwner={isOwner}
-                renderDocFooter={(doc) => (
-                  <>
-                    <Divider style={{ margin: '0 0 16px' }} />
-                    <AttachmentPanel
-                      entityType="document"
-                      entityId={doc.id}
-                      canUpload={canEditTasks}
-                      canDelete={isOwner ? () => true : undefined}
-                    />
-                  </>
-                )}
-              />
-            ),
-          },
-          { key: 'docs', label: 'GitHub 文档', children: <ProjectDocs projectId={id} githubRepo={p.githubRepo} /> },
-          {
-            key: 'overview',
-            label: '概览',
-            children: (
-              <Overview
-                projectId={id}
-                progress={p.progress}
-                overdue={p.overdue}
-                description={p.description}
-                startDate={p.startDate}
-                endDate={p.endDate}
-                memberCount={p.members.length}
-                canUpload={canEditTasks}
-                isOwner={isOwner}
-              />
-            ),
-          },
-          { key: 'members', label: '成员', children: <MembersTab projectId={id} members={p.members} isOwner={isOwner} onChanged={invalidate} /> },
-          ...(isOwner
-            ? [
-                {
-                  key: 'settings',
-                  label: '设置',
-                  children: (
-                    <SettingsTab
-                      projectId={id}
-                      name={p.name}
-                      description={p.description}
-                      startDate={p.startDate}
-                      endDate={p.endDate}
-                      onSaved={invalidate}
-                    />
-                  ),
-                },
-              ]
-            : []),
-        ]}
-      />
+            )}
+          />
+        )}
+        {tab === 'docs' && <ProjectDocs projectId={id} githubRepo={p.githubRepo} />}
+        {tab === 'members' && (
+          <MembersTab projectId={id} members={p.members} isOwner={isOwner} onChanged={invalidate} />
+        )}
+        {tab === 'settings' && isOwner && (
+          <SettingsTab
+            projectId={id}
+            name={p.name}
+            description={p.description}
+            startDate={p.startDate}
+            endDate={p.endDate}
+            onSaved={invalidate}
+          />
+        )}
+      </div>
+
       <GithubLinkModal
         open={linking}
         projectId={id}
@@ -173,7 +228,7 @@ export function ProjectDetailPage() {
         onClose={() => setLinking(false)}
         onSaved={invalidate}
       />
-    </>
+    </PageShell>
   );
 }
 
@@ -215,7 +270,7 @@ function GithubLinkModal(props: {
             },
           ]}
         >
-          <Input placeholder="owner/repo" prefix={<GithubOutlined />} />
+          <Input placeholder="owner/repo" prefix={<GithubIcon />} />
         </Form.Item>
         <Button type="primary" htmlType="submit" loading={save.isPending} block>
           保存
@@ -227,6 +282,7 @@ function GithubLinkModal(props: {
 
 function Overview(props: {
   projectId: string;
+  githubRepo: string;
   progress: number;
   overdue: boolean;
   description: string;
@@ -236,23 +292,39 @@ function Overview(props: {
   canUpload: boolean;
   isOwner: boolean;
 }) {
+  const fill = props.overdue ? styles.fillDanger : props.progress >= 100 ? styles.fillOk : styles.fill;
   return (
-    <Card>
-      <Progress percent={props.progress} status={props.overdue ? 'exception' : 'normal'} style={{ maxWidth: 360, marginBottom: 16 }} />
-      <Descriptions column={1} size="small">
-        <Descriptions.Item label="描述">{props.description || '—'}</Descriptions.Item>
-        <Descriptions.Item label="开始">{props.startDate ? dayjs(props.startDate).format('YYYY-MM-DD') : '—'}</Descriptions.Item>
-        <Descriptions.Item label="截止">{props.endDate ? dayjs(props.endDate).format('YYYY-MM-DD') : '—'}</Descriptions.Item>
-        <Descriptions.Item label="成员数">{props.memberCount}</Descriptions.Item>
-      </Descriptions>
-      <Divider style={{ margin: '16px 0' }} />
+    <div>
+      <div
+        className={styles.track}
+        role="progressbar"
+        aria-valuenow={props.progress}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-label={`项目进度 ${props.progress}%`}
+      >
+        <div className={fill} style={{ width: `${Math.max(0, Math.min(100, props.progress))}%` }} />
+      </div>
+      <p className={styles.desc}>{props.description || '—'}</p>
+      <dl className={styles.facts}>
+        <dt>开始</dt>
+        <dd className="mono tabular-nums">{props.startDate ? dayjs(props.startDate).format('YYYY-MM-DD') : '—'}</dd>
+        <dt>截止</dt>
+        <dd className="mono tabular-nums">{props.endDate ? dayjs(props.endDate).format('YYYY-MM-DD') : '—'}</dd>
+        <dt>成员数</dt>
+        <dd className="mono tabular-nums">{props.memberCount}</dd>
+        <dt>进度</dt>
+        <dd className="mono tabular-nums">{props.progress}%</dd>
+      </dl>
+      <div className={styles.split} />
       <AttachmentPanel
         entityType="project"
         entityId={props.projectId}
         canUpload={props.canUpload}
         canDelete={props.isOwner ? () => true : undefined}
       />
-    </Card>
+      <ProjectReadme projectId={props.projectId} githubRepo={props.githubRepo} />
+    </div>
   );
 }
 
@@ -296,9 +368,9 @@ function MembersTab(props: {
   const roleOptions = (Object.keys(PROJECT_ROLE_LABEL) as ProjectRole[]).map((k) => ({ value: k, label: PROJECT_ROLE_LABEL[k] }));
 
   return (
-    <Card>
+    <div>
       {props.isOwner && (
-        <Space style={{ marginBottom: 16 }}>
+        <div className={styles.memberAdd}>
           <Select
             showSearch
             filterOption={false}
@@ -313,39 +385,47 @@ function MembersTab(props: {
           <Button type="primary" disabled={!userId} loading={addMut.isPending} onClick={() => addMut.mutate()}>
             添加
           </Button>
-        </Space>
+        </div>
       )}
-      <Table
-        rowKey="id"
-        pagination={false}
-        dataSource={props.members}
-        columns={[
-          { title: '用户名', dataIndex: 'username' },
-          { title: '邮箱', dataIndex: 'email' },
-          { title: '学号', dataIndex: 'studentNo', render: (v: string | null) => v || '—' },
-          {
-            title: '项目角色',
-            render: (_, m) =>
-              props.isOwner ? (
-                <Select size="small" style={{ width: 120 }} value={m.projectRole} options={roleOptions} onChange={(v) => roleMut.mutate({ userId: m.id, role: v })} />
-              ) : (
-                <Tag>{PROJECT_ROLE_LABEL[m.projectRole]}</Tag>
-              ),
-          },
-          {
-            title: '操作',
-            render: (_, m) =>
-              props.isOwner ? (
-                <Popconfirm title={`移除 ${m.username}？`} onConfirm={() => removeMut.mutate(m.id)}>
-                  <Button size="small" danger>
-                    移除
-                  </Button>
-                </Popconfirm>
-              ) : null,
-          },
-        ]}
-      />
-    </Card>
+      <div className={styles.table}>
+        <Table
+          rowKey="id"
+          pagination={false}
+          dataSource={props.members}
+          columns={[
+            { title: '用户名', dataIndex: 'username' },
+            { title: '邮箱', dataIndex: 'email' },
+            { title: '学号', dataIndex: 'studentNo', render: (v: string | null) => v || '—' },
+            {
+              title: '项目角色',
+              render: (_, m) =>
+                props.isOwner ? (
+                  <Select
+                    size="small"
+                    style={{ width: 120 }}
+                    value={m.projectRole}
+                    options={roleOptions}
+                    onChange={(v) => roleMut.mutate({ userId: m.id, role: v })}
+                  />
+                ) : (
+                  <StatusPill>{PROJECT_ROLE_LABEL[m.projectRole]}</StatusPill>
+                ),
+            },
+            {
+              title: '操作',
+              render: (_, m) =>
+                props.isOwner ? (
+                  <Popconfirm title={`移除 ${m.username}？`} onConfirm={() => removeMut.mutate(m.id)}>
+                    <Button size="small" danger>
+                      移除
+                    </Button>
+                  </Popconfirm>
+                ) : null,
+            },
+          ]}
+        />
+      </div>
+    </div>
   );
 }
 
@@ -367,7 +447,7 @@ function SettingsTab(props: {
     onError: (e) => message.error(errorMessage(e)),
   });
   return (
-    <Card style={{ maxWidth: 560 }}>
+    <div className={styles.settings}>
       <Form
         layout="vertical"
         initialValues={{
@@ -416,6 +496,6 @@ function SettingsTab(props: {
           保存
         </Button>
       </Form>
-    </Card>
+    </div>
   );
 }

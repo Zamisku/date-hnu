@@ -1,7 +1,11 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { QueryClientContext } from '@tanstack/react-query';
+import { useCallback, useContext, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { errorMessage } from '../api/client';
-import { DotField } from '../components/DotField';
+import { DotMatrixMark, MoonIcon, SunIcon } from '../components/Icons';
+import { LoginStageVideo } from '../components/LoginStageVideo';
+import { prefetchConsoleData, runLoginTransition } from '../lib/login-transition';
+import { applyThemeToDocument, useAppearance } from '../store/appearance';
 import { useAuth } from '../store/auth';
 import styles from './LoginPage.module.css';
 
@@ -17,8 +21,12 @@ export function LoginPage() {
   const register = useAuth((s) => s.register);
   const user = useAuth((s) => s.user);
   const ready = useAuth((s) => s.ready);
+  const themeMode = useAppearance((s) => s.themeMode);
+  const toggleTheme = useAppearance((s) => s.toggleTheme);
   const navigate = useNavigate();
+  const queryClient = useContext(QueryClientContext);
   const usernameRef = useRef<HTMLInputElement>(null);
+  const transitioningRef = useRef(false);
 
   const [mode, setMode] = useState<Mode>('login');
   const [username, setUsername] = useState('');
@@ -28,27 +36,36 @@ export function LoginPage() {
   const [confirm, setConfirm] = useState('');
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
+  const [transitioning, setTransitioning] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
+  const [titleRevealed, setTitleRevealed] = useState(false);
+
+  const revealTitle = useCallback(() => {
+    setTitleRevealed(true);
+  }, []);
 
   useEffect(() => {
-    if (user) navigate('/', { replace: true });
+    if (user && !transitioningRef.current) navigate('/', { replace: true });
   }, [user, navigate]);
 
   useEffect(() => {
-    const previous = document.title;
+    const previousTitle = document.title;
     document.title = '大数据实验室项目管理平台';
     const html = document.documentElement;
     const previousBg = html.style.background;
     const previousScheme = html.style.colorScheme;
-    html.style.background = '#000';
-    html.style.colorScheme = 'dark';
+    const hadTheme = html.hasAttribute('data-theme');
+    const previousTheme = html.dataset.theme;
+    applyThemeToDocument(themeMode);
     return () => {
-      document.title = previous;
+      document.title = previousTitle;
       html.style.background = previousBg;
       html.style.colorScheme = previousScheme;
+      if (hadTheme && previousTheme) html.dataset.theme = previousTheme;
+      else delete html.dataset.theme;
     };
-  }, []);
+  }, [themeMode]);
 
   useEffect(() => {
     if (ready && !user) usernameRef.current?.focus();
@@ -72,11 +89,18 @@ export function LoginPage() {
     }
     setError('');
     setPending(true);
+    transitioningRef.current = true;
+    setTransitioning(true);
     try {
       if (mode === 'login') await login(username, password);
       else await register(username, email, studentNo, password);
-      navigate('/');
+      prefetchConsoleData(queryClient);
+      runLoginTransition(() => {
+        navigate('/', { replace: true });
+      });
     } catch (err) {
+      transitioningRef.current = false;
+      setTransitioning(false);
       setError(friendlyError(errorMessage(err, mode === 'login' ? '登录失败' : '注册失败')));
     } finally {
       setPending(false);
@@ -85,34 +109,34 @@ export function LoginPage() {
 
   return (
     <div className={styles.page}>
-      <DotField />
-      <div className={styles.panel} aria-hidden="true" />
-      <svg className={styles.slash} viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-        <defs>
-          <linearGradient id="slashDeskGrad" gradientUnits="userSpaceOnUse" x1="62" y1="0" x2="38" y2="100">
-            <stop offset="0" stopColor="#fff" stopOpacity="0" />
-            <stop offset="0.22" stopColor="#fff" stopOpacity="0.12" />
-            <stop offset="0.5" stopColor="#fff" stopOpacity="0.95" />
-            <stop offset="0.78" stopColor="#fff" stopOpacity="0.12" />
-            <stop offset="1" stopColor="#fff" stopOpacity="0" />
-          </linearGradient>
-          <linearGradient id="slashMobileGrad" gradientUnits="userSpaceOnUse" x1="0" y1="32" x2="100" y2="18">
-            <stop offset="0" stopColor="#fff" stopOpacity="0" />
-            <stop offset="0.22" stopColor="#fff" stopOpacity="0.12" />
-            <stop offset="0.5" stopColor="#fff" stopOpacity="0.95" />
-            <stop offset="0.78" stopColor="#fff" stopOpacity="0.12" />
-            <stop offset="1" stopColor="#fff" stopOpacity="0" />
-          </linearGradient>
-        </defs>
-        <line className={styles.slashDesk} x1="62" y1="0" x2="38" y2="100" stroke="url(#slashDeskGrad)" />
-        <line className={styles.slashMobile} x1="0" y1="32" x2="100" y2="18" stroke="url(#slashMobileGrad)" />
-      </svg>
-      <div className={styles.brand}>
-        <h1 className={styles.title}>大数据实验室项目管理平台</h1>
-        <p className={styles.kicker}>BIG DATA LAB · PROJECT MANAGEMENT</p>
-      </div>
-      {ready && !user ? (
-        <div className={styles.formSide}>
+      <section className={styles.stage}>
+        <LoginStageVideo themeMode={themeMode} onRevealTitle={revealTitle} />
+        <div className={styles.topbar}>
+          <div className={styles.mark}>
+            <DotMatrixMark className={styles.brandMarkIcon} />
+            <span className={styles.lab}>BIG DATA LAB</span>
+          </div>
+          <button
+            type="button"
+            className={`icon-btn ${styles.themeBtn}`}
+            aria-label="切换主题"
+            title="切换浅色 / 哑光暗色"
+            onClick={() => toggleTheme()}
+          >
+            {themeMode === 'dark' ? <MoonIcon /> : <SunIcon />}
+          </button>
+        </div>
+        <div className={styles.hero}>
+          <h1
+            className={`${styles.title} ${titleRevealed ? styles.titleVisible : styles.titleHidden}`}
+            data-revealed={titleRevealed ? 'true' : 'false'}
+          >
+            大数据实验室项目管理平台
+          </h1>
+        </div>
+      </section>
+      <div className={styles.formSide}>
+        {ready && (!user || transitioning) ? (
           <form className={styles.form} onSubmit={onSubmit} noValidate>
             <h2 className={styles.heading}>{mode === 'login' ? '登录' : '注册'}</h2>
             <div className={styles.field}>
@@ -210,8 +234,8 @@ export function LoginPage() {
               </button>
             </p>
           </form>
-        </div>
-      ) : null}
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -257,8 +281,8 @@ function PasswordField({
 function EyeIcon() {
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-      <path d="M1.5 8s2.4-4 6.5-4 6.5 4 6.5 4-2.4 4-6.5 4S1.5 8 1.5 8Z" stroke="currentColor" strokeWidth="1.3" />
-      <circle cx="8" cy="8" r="1.7" stroke="currentColor" strokeWidth="1.3" />
+      <path d="M1.5 8s2.4-4 6.5-4 6.5 4 6.5 4-2.4 4-6.5 4S1.5 8 1.5 8Z" stroke="currentColor" strokeWidth="1.5" />
+      <circle cx="8" cy="8" r="1.7" stroke="currentColor" strokeWidth="1.5" />
     </svg>
   );
 }
@@ -266,9 +290,14 @@ function EyeIcon() {
 function EyeOffIcon() {
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-      <path d="M2 2.5 14 13.5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
-      <path d="M6.2 6.4A2.2 2.2 0 0 0 8 10.2c.4 0 .8-.1 1.1-.3" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
-      <path d="M3.1 4.8C1.9 5.9 1.2 7.2 1.2 8c0 0 2.4 4 6.8 4 .8 0 1.6-.1 2.3-.4M6.6 4.2A8 8 0 0 1 8 4c4.4 0 6.8 4 6.8 4-.4.7-1.1 1.6-2.1 2.4" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+      <path d="M2 2.5 14 13.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      <path d="M6.2 6.4A2.2 2.2 0 0 0 8 10.2c.4 0 .8-.1 1.1-.3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      <path
+        d="M3.1 4.8C1.9 5.9 1.2 7.2 1.2 8c0 0 2.4 4 6.8 4 .8 0 1.6-.1 2.3-.4M6.6 4.2A8 8 0 0 1 8 4c4.4 0 6.8 4 6.8 4-.4.7-1.1 1.6-2.1 2.4"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
     </svg>
   );
 }

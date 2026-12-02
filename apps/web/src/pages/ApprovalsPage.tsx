@@ -4,25 +4,19 @@ import {
   Button,
   Card,
   DatePicker,
-  Descriptions,
-  Divider,
-  Drawer,
   Form,
   Input,
   Modal,
   Popconfirm,
   Select,
   Space,
-  Table,
-  Tabs,
-  Tag,
-  Timeline,
+  Spin,
   Typography,
   message,
 } from 'antd';
 import type { Dayjs } from 'dayjs';
 import dayjs from 'dayjs';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   ADD_SIGN_POSITION_LABEL,
@@ -50,7 +44,10 @@ import {
 } from '../api/approvals';
 import { errorMessage } from '../api/client';
 import { AttachmentPanel } from '../components/AttachmentPanel';
+import { CloseIcon } from '../components/Icons';
+import { StatusPill, type StatusPillTone } from '../components/StatusPill';
 import { hasPermission, useAuth } from '../store/auth';
+import styles from './ApprovalsPage.module.css';
 
 const TYPE_OPTIONS = (Object.keys(APPROVAL_TYPE_LABEL) as ApprovalType[]).map((value) => ({
   value,
@@ -72,49 +69,41 @@ const ADD_SIGN_POSITION_OPTIONS = (Object.keys(ADD_SIGN_POSITION_LABEL) as AddSi
   label: ADD_SIGN_POSITION_LABEL[value],
 }));
 
-function statusTag(status: ApprovalStatus) {
-  const color =
-    status === 'approved'
-      ? 'success'
-      : status === 'rejected'
-        ? 'error'
-        : status === 'pending'
-          ? 'processing'
-          : undefined;
-  return <Tag color={color}>{APPROVAL_STATUS_LABEL[status] ?? status}</Tag>;
+function approvalTone(status: ApprovalStatus): StatusPillTone {
+  if (status === 'approved') return 'ok';
+  if (status === 'rejected') return 'danger';
+  if (status === 'pending') return 'info';
+  return 'neutral';
 }
 
-function stepStatusTag(status: ApprovalStepStatus) {
-  const color =
-    status === 'approved'
-      ? 'success'
-      : status === 'rejected'
-        ? 'error'
-        : status === 'pending'
-          ? 'processing'
-          : undefined;
-  return <Tag color={color}>{APPROVAL_STEP_STATUS_LABEL[status] ?? status}</Tag>;
+function stepTone(status: ApprovalStepStatus): StatusPillTone {
+  if (status === 'approved') return 'ok';
+  if (status === 'rejected') return 'danger';
+  if (status === 'pending') return 'info';
+  return 'neutral';
 }
 
-function stepTimelineColor(status: ApprovalStepStatus): 'green' | 'red' | 'blue' | 'gray' {
-  if (status === 'approved') return 'green';
-  if (status === 'rejected') return 'red';
-  if (status === 'pending') return 'blue';
-  return 'gray';
+function assigneeTone(status: ApprovalAssigneeStatus): StatusPillTone {
+  if (status === 'approved') return 'ok';
+  if (status === 'rejected') return 'danger';
+  if (status === 'pending') return 'info';
+  if (status === 'delegated') return 'warn';
+  return 'neutral';
 }
 
-function assigneeStatusTag(status: ApprovalAssigneeStatus) {
-  const color =
-    status === 'approved'
-      ? 'success'
-      : status === 'rejected'
-        ? 'error'
-        : status === 'pending'
-          ? 'processing'
-          : status === 'delegated'
-            ? 'warning'
-            : undefined;
-  return <Tag color={color}>{APPROVAL_ASSIGNEE_STATUS_LABEL[status] ?? status}</Tag>;
+function statusPill(status: ApprovalStatus) {
+  return (
+    <StatusPill tone={approvalTone(status)} dot>
+      {APPROVAL_STATUS_LABEL[status] ?? status}
+    </StatusPill>
+  );
+}
+
+function stepDotClass(status: ApprovalStepStatus): string {
+  if (status === 'approved') return styles.dotOk;
+  if (status === 'rejected') return styles.dotDanger;
+  if (status === 'pending') return styles.dotInfo;
+  return '';
 }
 
 function actionLabel(action: string): string {
@@ -301,49 +290,182 @@ export function ApprovalsPage() {
     return ids;
   }, [me?.id]);
 
+  const items = useMemo(() => list.data ?? [], [list.data]);
+  const showActions = !!row && (canAct || (row.status === 'pending' && row.applicant.id === me?.id));
+
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+      if (creating || addSignOpen || delegateOpen) return;
+      const target = event.target;
+      if (
+        target instanceof HTMLElement &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (items.length === 0) return;
+      event.preventDefault();
+      const index = items.findIndex((item) => item.id === openId);
+      const delta = event.key === 'ArrowDown' ? 1 : -1;
+      const nextIndex = index < 0 ? 0 : Math.min(items.length - 1, Math.max(0, index + delta));
+      const next = items[nextIndex];
+      if (!next || next.id === openId) return;
+      setParams((prev) => {
+        const nextParams = new URLSearchParams(prev);
+        nextParams.set('id', next.id);
+        return nextParams;
+      });
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [creating, addSignOpen, delegateOpen, items, openId, setParams]);
+
   return (
     <>
-      <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'flex-end' }}>
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreating(true)}>
-          新建申请
-        </Button>
+      <div className={styles.split}>
+        <aside className={styles.listPane}>
+          <div className={styles.listHead}>
+            <h1 className={styles.listTitle}>办事</h1>
+            <button type="button" className={styles.pill} onClick={() => setCreating(true)}>
+              发起申请
+            </button>
+          </div>
+          <div className={styles.tabs} role="tablist" aria-label="申请范围">
+            {canReview ? (
+              <button
+                type="button"
+                role="tab"
+                className={tab === 'inbox' ? 'u-tab active' : 'u-tab'}
+                aria-selected={tab === 'inbox'}
+                onClick={() => setTab('inbox')}
+              >
+                待我审批
+              </button>
+            ) : null}
+            <button
+              type="button"
+              role="tab"
+              className={tab === 'mine' ? 'u-tab active' : 'u-tab'}
+              aria-selected={tab === 'mine'}
+              onClick={() => setTab('mine')}
+            >
+              我发起的
+            </button>
+          </div>
+          <div className={styles.list} role="listbox" aria-label="申请列表" aria-keyshortcuts="ArrowUp ArrowDown">
+            {list.isLoading ? (
+              <div className={styles.loading}>
+                <Spin />
+              </div>
+            ) : items.length === 0 ? (
+              <p className={styles.muted}>还没有申请</p>
+            ) : (
+              items.map((item) => {
+                const active = item.id === openId;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="option"
+                    aria-selected={active}
+                    className={active ? `${styles.item} ${styles.itemActive}` : styles.item}
+                    onClick={() => openItem(item.id)}
+                  >
+                    <span className={styles.itemTop}>
+                      <span className={styles.itemType}>{APPROVAL_TYPE_LABEL[item.type]}</span>
+                      {statusPill(item.status)}
+                    </span>
+                    <span className={styles.itemTitle}>{item.title}</span>
+                    <span className={styles.itemMeta}>
+                      <span>{tab === 'mine' ? approverSummary(item) : item.applicant.username}</span>
+                      <span className="mono tabular-nums">{dayjs(item.createdAt).format('MM-DD HH:mm')}</span>
+                    </span>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </aside>
+
+        <section className={styles.detail}>
+          {!openId ? (
+            <div className={styles.empty}>从左侧选择一条申请，↑ ↓ 可连续浏览</div>
+          ) : detail.isLoading ? (
+            <div className={styles.loading}>
+              <Spin />
+            </div>
+          ) : detail.isError ? (
+            <div className={styles.empty}>
+              <Typography.Text type="danger">{errorMessage(detail.error)}</Typography.Text>
+            </div>
+          ) : row ? (
+            <>
+              <div className={styles.detailScroll}>
+                <article className={styles.canvas}>
+                  <p className={styles.kicker}>{APPROVAL_TYPE_LABEL[row.type]}</p>
+                  <div className={styles.titleRow}>
+                    <h2 className={styles.title}>{row.title}</h2>
+                    <span>
+                      {statusPill(row.status)}
+                      <button type="button" className={`icon-btn ${styles.close}`} aria-label="关闭" onClick={closeDrawer}>
+                        <CloseIcon />
+                      </button>
+                    </span>
+                  </div>
+                  <p className={styles.meta}>
+                    <span>申请人 {row.applicant.username}</span>
+                    <span>审批人 {approverSummary(row)}</span>
+                    <span className="mono tabular-nums">{dayjs(row.createdAt).format('YYYY-MM-DD HH:mm')}</span>
+                  </p>
+                  <p className={styles.body}>{row.content || '—'}</p>
+                  <p className={styles.meta}>
+                    <span>起止 {dateSpan(row)}</span>
+                    <span>{progressText(row)}</span>
+                  </p>
+                  {row.comment ? <p className={styles.body}>审批意见：{row.comment}</p> : null}
+                  {row.steps && row.steps.length > 0 ? <ApprovalStepsSection steps={row.steps} /> : null}
+                  <div className={styles.section}>
+                    <h3 className={styles.sectionTitle}>附件</h3>
+                    <AttachmentPanel
+                      entityType="approval"
+                      entityId={row.id}
+                      canUpload={canUploadAttachment(row, me?.id)}
+                    />
+                  </div>
+                  {row.actionLogs && row.actionLogs.length > 0 ? <ApprovalActionLogsSection logs={row.actionLogs} /> : null}
+                </article>
+              </div>
+              {showActions ? (
+                <div className={styles.actionBar}>
+                  <div className={styles.actionInner}>
+                    {canAct ? (
+                      <DecisionForm
+                        key={row.id}
+                        loading={approveMut.isPending || rejectMut.isPending}
+                        onApprove={(comment) => approveMut.mutate({ id: row.id, comment })}
+                        onReject={(comment) => rejectMut.mutate({ id: row.id, comment })}
+                        onOpenAddSign={() => setAddSignOpen(true)}
+                        onOpenDelegate={() => setDelegateOpen(true)}
+                      />
+                    ) : null}
+                    {row.status === 'pending' && row.applicant.id === me?.id ? (
+                      <Popconfirm title="撤回这张申请？" onConfirm={() => cancelMut.mutate(row.id)}>
+                        <Button danger loading={cancelMut.isPending}>
+                          撤回
+                        </Button>
+                      </Popconfirm>
+                    ) : null}
+                  </div>
+                </div>
+              ) : null}
+            </>
+          ) : null}
+        </section>
       </div>
-      <Tabs
-        activeKey={tab}
-        onChange={(key) => setTab(key === 'inbox' ? 'inbox' : 'mine')}
-        items={[
-          { key: 'mine', label: '我发起的' },
-          ...(canReview ? [{ key: 'inbox', label: '待我审批' }] : []),
-        ]}
-      />
-      <Table<ApprovalView>
-        rowKey="id"
-        loading={list.isLoading}
-        dataSource={list.data}
-        pagination={false}
-        columns={[
-          { title: '类型', dataIndex: 'type', render: (t: ApprovalType) => APPROVAL_TYPE_LABEL[t] },
-          { title: '标题', dataIndex: 'title' },
-          {
-            title: '状态',
-            dataIndex: 'status',
-            render: (s: ApprovalStatus) => statusTag(s),
-          },
-          {
-            title: tab === 'mine' ? '当前审批人' : '申请人',
-            render: (_, item) => (tab === 'mine' ? approverSummary(item) : item.applicant.username),
-          },
-          { title: '提交时间', dataIndex: 'createdAt', render: (v: string) => dayjs(v).format('YYYY-MM-DD HH:mm') },
-          {
-            title: '操作',
-            render: (_, item) => (
-              <Button size="small" onClick={() => openItem(item.id)}>
-                查看
-              </Button>
-            ),
-          },
-        ]}
-      />
 
       <CreateModal
         open={creating}
@@ -354,66 +476,6 @@ export function ApprovalsPage() {
         onCancel={() => setCreating(false)}
         onSubmit={(input) => createMut.mutate(input)}
       />
-
-      <Drawer
-        title={row ? `${APPROVAL_TYPE_LABEL[row.type]} · ${row.title}` : '申请'}
-        open={!!openId}
-        loading={detail.isLoading}
-        onClose={closeDrawer}
-        size={560}
-      >
-        {detail.isError && <Typography.Text type="danger">{errorMessage(detail.error)}</Typography.Text>}
-        {row && (
-          <>
-            <Descriptions column={1} size="small" style={{ marginBottom: 16 }}>
-              <Descriptions.Item label="状态">{statusTag(row.status)}</Descriptions.Item>
-              <Descriptions.Item label="申请人">{row.applicant.username}</Descriptions.Item>
-              <Descriptions.Item label="审批人">{approverSummary(row)}</Descriptions.Item>
-              <Descriptions.Item label="事由">{row.content || '—'}</Descriptions.Item>
-              <Descriptions.Item label="起止">{dateSpan(row)}</Descriptions.Item>
-              <Descriptions.Item label="进度">{progressText(row)}</Descriptions.Item>
-              {row.comment ? <Descriptions.Item label="审批意见">{row.comment}</Descriptions.Item> : null}
-            </Descriptions>
-
-            {row.steps && row.steps.length > 0 && <ApprovalStepsSection steps={row.steps} />}
-
-            {canAct && (
-              <>
-                <Divider titlePlacement="start" plain>
-                  审批操作
-                </Divider>
-                <DecisionForm
-                  key={row.id}
-                  loading={approveMut.isPending || rejectMut.isPending}
-                  onApprove={(comment) => approveMut.mutate({ id: row.id, comment })}
-                  onReject={(comment) => rejectMut.mutate({ id: row.id, comment })}
-                  onOpenAddSign={() => setAddSignOpen(true)}
-                  onOpenDelegate={() => setDelegateOpen(true)}
-                />
-              </>
-            )}
-
-            {row.status === 'pending' && row.applicant.id === me?.id && (
-              <div style={{ marginTop: 12 }}>
-                <Popconfirm title="撤回这张申请？" onConfirm={() => cancelMut.mutate(row.id)}>
-                  <Button danger loading={cancelMut.isPending}>
-                    撤回
-                  </Button>
-                </Popconfirm>
-              </div>
-            )}
-
-            <Divider />
-            <AttachmentPanel
-              entityType="approval"
-              entityId={row.id}
-              canUpload={canUploadAttachment(row, me?.id)}
-            />
-
-            {row.actionLogs && row.actionLogs.length > 0 && <ApprovalActionLogsSection logs={row.actionLogs} />}
-          </>
-        )}
-      </Drawer>
 
       {row && (
         <>
@@ -477,89 +539,63 @@ function progressText(row: ApprovalView) {
 function ApprovalStepsSection(props: { steps: ApprovalStepView[] }) {
   const steps = sortedSteps(props.steps);
   return (
-    <>
-      <Divider titlePlacement="start" plain>
-        审批流程
-      </Divider>
-      <Timeline
-        items={steps.map((step) => ({
-          key: step.id,
-          color: stepTimelineColor(step.status),
-          content: (
-            <div>
-              <Space wrap size={[6, 4]}>
-                <Typography.Text strong>
-                  第 {step.stepOrder} 级{step.name ? ` · ${step.name}` : ''}
-                </Typography.Text>
-                <Tag>{APPROVAL_STEP_MODE_LABEL[step.mode]}</Tag>
-                {stepStatusTag(step.status)}
-              </Space>
-              <Space orientation="vertical" size={4} style={{ display: 'flex', marginTop: 6 }}>
-                {step.assignees.map((assignee) => (
-                  <div key={assignee.id}>
-                    <Space wrap size={[6, 2]}>
-                      <Typography.Text>{assignee.user.username}</Typography.Text>
-                      {assignee.delegatedFrom?.username ? (
-                        <Typography.Text type="secondary">
-                          （由 {assignee.delegatedFrom.username} 转交）
-                        </Typography.Text>
-                      ) : null}
-                      {assigneeStatusTag(assignee.status)}
-                      {assignee.decidedAt ? (
-                        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                          {dayjs(assignee.decidedAt).format('MM-DD HH:mm')}
-                        </Typography.Text>
-                      ) : null}
-                    </Space>
-                    {assignee.comment ? (
-                      <div>
-                        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                          意见：{assignee.comment}
-                        </Typography.Text>
-                      </div>
-                    ) : null}
-                  </div>
-                ))}
-              </Space>
+    <section className={styles.section}>
+      <h3 className={styles.sectionTitle}>审批流程</h3>
+      <ol className={styles.timeline}>
+        {steps.map((step) => (
+          <li key={step.id} className={styles.step}>
+            <span className={`${styles.dot} ${stepDotClass(step.status)}`} />
+            <div className={styles.stepHead}>
+              <span className={styles.stepName}>
+                第 {step.stepOrder} 级{step.name ? ` · ${step.name}` : ''}
+              </span>
+              <StatusPill>{APPROVAL_STEP_MODE_LABEL[step.mode]}</StatusPill>
+              <StatusPill tone={stepTone(step.status)} dot>
+                {APPROVAL_STEP_STATUS_LABEL[step.status] ?? step.status}
+              </StatusPill>
             </div>
-          ),
-        }))}
-      />
-    </>
+            {step.assignees.map((assignee) => (
+              <div key={assignee.id} className={styles.assignee}>
+                <span>{assignee.user.username}</span>
+                {assignee.delegatedFrom?.username ? <span> （由 {assignee.delegatedFrom.username} 转交）</span> : null}
+                <span> </span>
+                <StatusPill tone={assigneeTone(assignee.status)}>
+                  {APPROVAL_ASSIGNEE_STATUS_LABEL[assignee.status] ?? assignee.status}
+                </StatusPill>
+                {assignee.decidedAt ? (
+                  <span className="mono tabular-nums"> {dayjs(assignee.decidedAt).format('MM-DD HH:mm')}</span>
+                ) : null}
+                {assignee.comment ? <div className={styles.comment}>意见：{assignee.comment}</div> : null}
+              </div>
+            ))}
+          </li>
+        ))}
+      </ol>
+    </section>
   );
 }
 
 function ApprovalActionLogsSection(props: { logs: ApprovalActionLogView[] }) {
   return (
-    <>
-      <Divider titlePlacement="start" plain>
-        流转记录
-      </Divider>
-      <Timeline
-        items={props.logs.map((log) => ({
-          key: log.id,
-          color: log.action.toLowerCase().includes('reject') ? 'red' : 'gray',
-          content: (
-            <div>
-              <Space wrap size={[6, 2]}>
-                <Typography.Text strong>{log.actor.username}</Typography.Text>
-                <Tag>{actionLabel(log.action)}</Tag>
-                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                  {dayjs(log.createdAt).format('YYYY-MM-DD HH:mm')}
-                </Typography.Text>
-              </Space>
-              {log.comment ? (
-                <div style={{ marginTop: 2 }}>
-                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                    {log.comment}
-                  </Typography.Text>
-                </div>
-              ) : null}
-            </div>
-          ),
-        }))}
-      />
-    </>
+    <section className={styles.section}>
+      <h3 className={styles.sectionTitle}>流转记录</h3>
+      <ol className={styles.timeline}>
+        {props.logs.map((log) => {
+          const rejected = log.action.toLowerCase().includes('reject');
+          return (
+            <li key={log.id} className={styles.step}>
+              <span className={rejected ? `${styles.dot} ${styles.dotDanger}` : styles.dot} />
+              <div className={styles.stepHead}>
+                <span className={styles.stepName}>{log.actor.username}</span>
+                <StatusPill tone={rejected ? 'danger' : 'neutral'}>{actionLabel(log.action)}</StatusPill>
+                <span className="mono tabular-nums">{dayjs(log.createdAt).format('YYYY-MM-DD HH:mm')}</span>
+              </div>
+              {log.comment ? <div className={styles.comment}>{log.comment}</div> : null}
+            </li>
+          );
+        })}
+      </ol>
+    </section>
   );
 }
 
@@ -772,7 +808,7 @@ function DecisionForm(props: {
   return (
     <Form layout="vertical">
       <Form.Item name="comment" label="审批意见">
-        <Input.TextArea rows={3} maxLength={500} placeholder="退回时必填" />
+        <Input.TextArea rows={2} maxLength={500} placeholder="驳回时必填" />
       </Form.Item>
       <Form.Item shouldUpdate noStyle>
         {({ getFieldValue }) => {
@@ -780,26 +816,26 @@ function DecisionForm(props: {
           return (
             <Space wrap>
               <Button type="primary" loading={props.loading} onClick={() => props.onApprove(comment.trim() || undefined)}>
-                通过
+                同意
               </Button>
               <Button
                 danger
                 loading={props.loading}
                 onClick={() => {
                   if (!comment.trim()) {
-                    message.warning('退回时请填写原因');
+                    message.warning('驳回时请填写原因');
                     return;
                   }
                   props.onReject(comment.trim());
                 }}
               >
-                退回
+                驳回
               </Button>
               <Button icon={<UserAddOutlined />} disabled={props.loading} onClick={props.onOpenAddSign}>
                 加签
               </Button>
               <Button icon={<SwapOutlined />} disabled={props.loading} onClick={props.onOpenDelegate}>
-                代批
+                转签
               </Button>
             </Space>
           );

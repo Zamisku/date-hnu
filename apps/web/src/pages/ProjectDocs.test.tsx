@@ -109,7 +109,7 @@ describe('ProjectDocs', () => {
       expect(docFileSpy).toHaveBeenCalledWith('p1', 'docs/guide.md');
     });
 
-    expect(guideItem).toHaveStyle({ background: 'rgba(255, 255, 255, 0.08)' });
+    expect(guideItem).toHaveAttribute('aria-current', 'true');
     expect(document.querySelector('.ant-card-head-title')).toHaveTextContent('docs/guide.md');
 
     const markdownBody = await waitFor(() => {

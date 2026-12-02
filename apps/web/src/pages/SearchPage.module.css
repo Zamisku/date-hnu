@@ -1,0 +1,87 @@
+.omni {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 18px;
+  padding: 8px 16px;
+  color: var(--ink-3);
+}
+
+.input {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  padding: 0;
+  color: var(--ink-1);
+  font: inherit;
+  font-size: 16px;
+  background: transparent;
+  border: 0;
+}
+
+.input::placeholder {
+  color: var(--ink-3);
+}
+
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.group {
+  margin-top: 18px;
+}
+
+.groupTitle {
+  margin: 0 0 4px;
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+}
+
+.hit {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  color: var(--ink-1);
+  font-size: 14.5px;
+  text-decoration: none;
+}
+
+.hit:hover {
+  color: var(--ink-1);
+}
+
+.label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mark {
+  padding: 0 1px;
+  color: var(--ink-1);
+  background: var(--bg-active);
+  border-radius: 3px;
+}
+
+.empty,
+.error {
+  margin: 18px 0;
+  font-size: 13.5px;
+}
+
+.empty {
+  color: var(--ink-3);
+}
+
+.error {
+  color: var(--sig-danger);
+}

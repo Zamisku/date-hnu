@@ -1,6 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
 import { Card, Spin, Typography } from 'antd';
-import 'github-markdown-css/github-markdown-dark.css';
 import { errorMessage } from '../api/client';
 import { projectsApi } from '../api/projects';
 
@@ -30,7 +29,7 @@ export function ProjectReadme({ projectId, githubRepo }: { projectId: string; gi
   }
 
   return (
-    <Card style={{ marginTop: 16 }} title="项目介绍" extra={<Typography.Text type="secondary">来自 {readme.data.path}</Typography.Text>}>
+    <Card style={{ marginTop: 16, background: 'var(--bg-canvas)', borderColor: 'var(--hairline)' }} title="项目介绍" extra={<Typography.Text type="secondary">来自 {readme.data.path}</Typography.Text>}>
       <div className="markdown-body" dangerouslySetInnerHTML={{ __html: readme.data.html }} />
     </Card>
   );

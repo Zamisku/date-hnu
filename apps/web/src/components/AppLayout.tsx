@@ -1,15 +1,38 @@
-import { CheckSquareOutlined, ContactsOutlined, FileSearchOutlined, FileTextOutlined, FormOutlined, GiftOutlined, LogoutOutlined, MenuFoldOutlined, MenuUnfoldOutlined, MessageOutlined, NotificationOutlined, PlusOutlined, ProjectOutlined, ScheduleOutlined, SearchOutlined, TeamOutlined, UserOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Avatar, Badge, Button, Dropdown, Input, Layout, Menu, type InputRef, type MenuProps } from 'antd';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Badge, Dropdown, Menu, type MenuProps } from 'antd';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { dashboardApi } from '../api/dashboard';
+import { clearLoginEntrance, getLoginEntranceMode, type LoginEntranceMode } from '../lib/login-transition';
+import { useAppearance } from '../store/appearance';
 import { hasPermission, useAuth } from '../store/auth';
 import { PasswordDialog, ProfileDialog } from './AccountDialogs';
+import { CommandPalette } from './CommandPalette';
+import {
+  ApprovalIcon,
+  AuditIcon,
+  ChatIcon,
+  CheckCircleIcon,
+  ClockFocusIcon,
+  ContactsIcon,
+  DocIcon,
+  DotMatrixMark,
+  FolderKanbanIcon,
+  KeyIcon,
+  LogoutIcon,
+  MegaphoneIcon,
+  MoonIcon,
+  PlusIcon,
+  ReportIcon,
+  SearchIcon,
+  SidebarIcon,
+  StarBountyIcon,
+  SunIcon,
+  UserIcon,
+  UsersIcon,
+} from './Icons';
 import { NotificationBell } from './NotificationBell';
 import styles from './AppLayout.module.css';
-
-const { Sider, Header, Content } = Layout;
 
 const PAGE_TITLE: Record<string, string> = {
   '/': '工作台',
@@ -32,18 +55,32 @@ function pageTitle(pathname: string) {
   return PAGE_TITLE[pathname] ?? '工作台';
 }
 
+function shownCount(count: number) {
+  if (count <= 0) return '';
+  return count > 99 ? '99+' : String(count);
+}
+
 export function AppLayout() {
   const user = useAuth((s) => s.user);
   const logout = useAuth((s) => s.logout);
+  const themeMode = useAppearance((s) => s.themeMode);
+  const toggleTheme = useAppearance((s) => s.toggleTheme);
   const navigate = useNavigate();
   const location = useLocation();
-  const searchRef = useRef<InputRef>(null);
   const [collapsed, setCollapsed] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [passwordOpen, setPasswordOpen] = useState(false);
+  const [entranceMode] = useState<LoginEntranceMode>(() => getLoginEntranceMode());
   const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
   const dashboard = useQuery({ queryKey: ['dashboard'], queryFn: dashboardApi.get });
   const counts = dashboard.data;
+
+  useEffect(() => {
+    if (entranceMode === 'none') return;
+    const timer = window.setTimeout(clearLoginEntrance, 480);
+    return () => window.clearTimeout(timer);
+  }, [entranceMode]);
 
   useEffect(() => {
     const previous = document.title;
@@ -57,7 +94,7 @@ export function AppLayout() {
     const onKey = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
-        searchRef.current?.focus();
+        setPaletteOpen(true);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -73,11 +110,11 @@ export function AppLayout() {
         : location.pathname;
 
   function entry(key: string, icon: ReactNode, text: string, count = 0) {
-    const shown = count > 0 ? (count > 99 ? '99+' : String(count)) : '';
+    const shown = shownCount(count);
     return {
       key,
       icon: collapsed ? (
-        <Badge count={count} size="small" color="#8b949e" offset={[2, 0]}>
+        <Badge count={count} size="small" color="var(--ink-3)" offset={[2, 0]}>
           {icon}
         </Badge>
       ) : (
@@ -95,37 +132,47 @@ export function AppLayout() {
   }
 
   const admin = [
-    ...(hasPermission(user, 'user.manage') ? [entry('/admin/users', <TeamOutlined />, '用户管理')] : []),
-    ...(hasPermission(user, 'audit.view') ? [entry('/admin/audit', <FileSearchOutlined />, '操作日志')] : []),
+    ...(hasPermission(user, 'user.manage') ? [entry('/admin/users', <UsersIcon />, '用户管理')] : []),
+    ...(hasPermission(user, 'audit.view') ? [entry('/admin/audit', <AuditIcon />, '操作日志')] : []),
   ];
   const items: MenuProps['items'] = [
     {
       type: 'group',
       label: '个人',
-      children: [entry('/', <UserOutlined />, '工作台'), entry('/personal-tasks', <CheckSquareOutlined />, '个人任务')],
+      children: [
+        entry('/', <ClockFocusIcon />, '工作台'),
+        entry('/personal-tasks', <CheckCircleIcon />, '个人任务'),
+      ],
     },
     {
       type: 'group',
       label: '业务',
       children: [
-        entry('/projects', <ProjectOutlined />, '项目'),
-        entry('/bounties', <GiftOutlined />, '项目悬赏'),
-        entry('/docs', <FileTextOutlined />, '文档'),
+        entry('/projects', <FolderKanbanIcon />, '项目'),
+        entry('/bounties', <StarBountyIcon />, '项目悬赏'),
+        entry('/docs', <DocIcon />, '文档'),
       ],
     },
     {
       type: 'group',
       label: '协同',
       children: [
-        entry('/messages', <MessageOutlined />, '消息', counts?.unreadMessages ?? 0),
-        entry('/announcements', <NotificationOutlined />, '公告', counts?.unreadAnnouncements ?? 0),
+        entry('/messages', <ChatIcon />, '消息', counts?.unreadMessages ?? 0),
+        entry('/announcements', <MegaphoneIcon />, '公告', counts?.unreadAnnouncements ?? 0),
         ...(hasPermission(user, 'report.submit')
-          ? [entry('/reports', <ScheduleOutlined />, '汇报', counts?.unreadReports ?? 0)]
+          ? [entry('/reports', <ReportIcon />, '汇报', counts?.unreadReports ?? 0)]
           : []),
         ...(hasPermission(user, 'approval.submit')
-          ? [entry('/approvals', <FormOutlined />, '办事', hasPermission(user, 'approval.review') ? (counts?.pendingApprovals ?? 0) : 0)]
+          ? [
+              entry(
+                '/approvals',
+                <ApprovalIcon />,
+                '办事',
+                hasPermission(user, 'approval.review') ? (counts?.pendingApprovals ?? 0) : 0,
+              ),
+            ]
           : []),
-        entry('/directory', <ContactsOutlined />, '通讯录'),
+        entry('/directory', <ContactsIcon />, '通讯录'),
       ],
     },
     ...(admin.length ? [{ type: 'group' as const, label: '管理', children: admin }] : []),
@@ -141,84 +188,103 @@ export function AppLayout() {
       : []),
   ];
 
+  const themeLabel = themeMode === 'dark' ? '切换浅色模式' : '切换暗色模式';
+
   return (
-    <Layout className="app-shell" style={{ minHeight: '100vh' }}>
-      <Sider collapsible collapsed={collapsed} onCollapse={setCollapsed} trigger={null} theme="dark" className={styles.sider}>
-        <div className={collapsed ? `${styles.brandRow} ${styles.brandRowCollapsed}` : styles.brandRow}>
-          <div className={collapsed ? styles.brandCollapsed : styles.brand}>
-            {collapsed ? 'PM' : (
-              <>
+    <div className={styles.shell} data-entrance={entranceMode}>
+      <aside className={collapsed ? styles.railCollapsed : styles.rail} aria-label="主导航">
+        <div className={styles.railTop}>
+          <button type="button" className={styles.brand} onClick={() => navigate('/')}>
+            <DotMatrixMark className={styles.brandMarkIcon} />
+            {collapsed ? (
+              <span className={styles.brandMark}>PM</span>
+            ) : (
+              <span className={styles.brandName}>
                 大数据实验室
                 <br />
                 项目管理平台
-              </>
+              </span>
             )}
-          </div>
+          </button>
           <button
             type="button"
-            className={styles.collapse}
+            className="icon-btn"
             aria-label={collapsed ? '展开侧栏' : '收起侧栏'}
             onClick={() => setCollapsed((value) => !value)}
           >
-            {collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
+            <SidebarIcon />
           </button>
         </div>
-        <Menu
-          mode="inline"
-          selectedKeys={[selected]}
-          items={items}
-          onClick={({ key }) => navigate(key)}
-        />
-      </Sider>
-      <Layout>
-        <Header className={styles.header}>
-          <div className={styles.pageTitle}>{pageTitle(location.pathname)}</div>
-          <Input
-            ref={searchRef}
-            className={styles.search}
-            prefix={<SearchOutlined />}
-            suffix={<kbd className={styles.kbd}>{mac ? '⌘K' : 'Ctrl K'}</kbd>}
-            placeholder="搜索"
-            allowClear
-            onPressEnter={(event) => {
-              const q = event.currentTarget.value.trim();
-              if (q) navigate(`/search?q=${encodeURIComponent(q)}`);
-            }}
+        <button
+          type="button"
+          className={styles.searchBtn}
+          aria-label={collapsed ? '搜索' : undefined}
+          onClick={() => setPaletteOpen(true)}
+        >
+          <SearchIcon />
+          {collapsed ? null : (
+            <>
+              <span className={styles.searchLabel}>搜索…</span>
+              <kbd className={styles.kbd}>{mac ? '⌘K' : 'Ctrl K'}</kbd>
+            </>
+          )}
+        </button>
+        <div className={styles.nav}>
+          <Menu
+            mode="inline"
+            inlineCollapsed={collapsed}
+            inlineIndent={12}
+            selectedKeys={[selected]}
+            items={items}
+            style={{ background: 'transparent', borderInlineEnd: 'none' }}
+            onClick={({ key }) => navigate(key)}
           />
-          <div className={styles.headerActions}>
+        </div>
+        <div className={styles.railFooter}>
+          <button type="button" className="icon-btn" aria-label={themeLabel} onClick={() => toggleTheme()}>
+            {themeMode === 'dark' ? <SunIcon /> : <MoonIcon />}
+          </button>
+          <Dropdown
+            menu={{
+              items: [
+                { key: 'profile', icon: <UserIcon />, label: '个人资料', onClick: () => setProfileOpen(true) },
+                { key: 'password', icon: <KeyIcon />, label: '修改密码', onClick: () => setPasswordOpen(true) },
+                {
+                  key: 'logout',
+                  icon: <LogoutIcon />,
+                  label: '退出登录',
+                  onClick: () => void logout().then(() => navigate('/login')),
+                },
+              ],
+            }}
+          >
+            <button type="button" className={styles.accountBtn}>
+              <UserIcon />
+              {collapsed ? null : <span className={styles.accountName}>{user?.username}</span>}
+            </button>
+          </Dropdown>
+        </div>
+      </aside>
+      <div className={styles.mainCol}>
+        <header className={styles.topbar}>
+          <div className={styles.pageTitle}>{pageTitle(location.pathname)}</div>
+          <div className={styles.topActions}>
             <Dropdown menu={{ items: createItems }}>
-              <Button type="primary" icon={<PlusOutlined />}>
+              <button type="button" className={styles.createBtn}>
+                <PlusIcon />
                 新建
-              </Button>
+              </button>
             </Dropdown>
             <NotificationBell />
-            <Dropdown
-              menu={{
-                items: [
-                  { key: 'profile', label: '个人资料', onClick: () => setProfileOpen(true) },
-                  { key: 'password', label: '修改密码', onClick: () => setPasswordOpen(true) },
-                  {
-                    key: 'logout',
-                    icon: <LogoutOutlined />,
-                    label: '退出登录',
-                    onClick: () => void logout().then(() => navigate('/login')),
-                  },
-                ],
-              }}
-            >
-              <span className={styles.account}>
-                <Avatar icon={<UserOutlined />} className={styles.avatar} />
-                {user?.username}
-              </span>
-            </Dropdown>
           </div>
-        </Header>
-        <Content className="shell-content" style={{ margin: 24 }}>
+        </header>
+        <main className={styles.content} tabIndex={-1} data-console-focus="">
           <Outlet />
-        </Content>
-        <ProfileDialog open={profileOpen} onClose={() => setProfileOpen(false)} />
-        <PasswordDialog open={passwordOpen} onClose={() => setPasswordOpen(false)} />
-      </Layout>
-    </Layout>
+        </main>
+      </div>
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
+      <ProfileDialog open={profileOpen} onClose={() => setProfileOpen(false)} />
+      <PasswordDialog open={passwordOpen} onClose={() => setPasswordOpen(false)} />
+    </div>
   );
 }

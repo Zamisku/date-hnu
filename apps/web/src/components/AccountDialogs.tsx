@@ -106,9 +106,11 @@ function EmailPreferencesTab() {
           <Spin size="small" />
         </div>
       ) : prefs ? (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <Typography.Text strong>启用邮件通知</Typography.Text>
+        <div style={{ display: 'flex', flexDirection: 'column' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 0' }}>
+            <Typography.Text strong style={{ color: 'var(--ink-1)' }}>
+              启用邮件通知
+            </Typography.Text>
             <Switch
               aria-label="启用邮件通知"
               checked={prefs.enabled}
@@ -124,11 +126,12 @@ function EmailPreferencesTab() {
                 display: 'flex',
                 justifyContent: 'space-between',
                 alignItems: 'center',
-                paddingLeft: 8,
+                padding: '8px 0 8px 8px',
+                borderTop: '1px solid var(--hairline)',
                 opacity: prefs.enabled ? 1 : 0.55,
               }}
             >
-              <Typography.Text>{item.label}</Typography.Text>
+              <Typography.Text style={{ color: 'var(--ink-1)' }}>{item.label}</Typography.Text>
               <Switch
                 aria-label={item.label}
                 checked={prefs[item.key]}
@@ -145,10 +148,12 @@ function EmailPreferencesTab() {
 
       {canManageEmail && (
         <>
-          <Divider style={{ margin: '8px 0' }} />
+          <Divider style={{ margin: '12px 0', borderColor: 'var(--hairline)' }} />
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <Typography.Text strong>SMTP 邮件服务（管理员）</Typography.Text>
+              <Typography.Text strong style={{ color: 'var(--ink-1)' }}>
+                SMTP 邮件服务（管理员）
+              </Typography.Text>
               {loadingStatus ? (
                 <Spin size="small" />
               ) : emailStatus ? (
@@ -159,11 +164,11 @@ function EmailPreferencesTab() {
             </div>
             {emailStatus &&
               (emailStatus.configured ? (
-                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                <Typography.Text type="secondary" style={{ fontSize: 12, color: 'var(--ink-2)' }}>
                   主机：{emailStatus.host ?? '-'} ｜ 发件人：{emailStatus.from ?? '-'}
                 </Typography.Text>
               ) : (
-                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                <Typography.Text type="secondary" style={{ fontSize: 12, color: 'var(--ink-2)' }}>
                   当前未配置 SMTP，系统会自动跳过发信并保留站内通知。
                 </Typography.Text>
               ))}

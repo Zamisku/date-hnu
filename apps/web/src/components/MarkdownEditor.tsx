@@ -1,15 +1,15 @@
-import { DeleteOutlined, EditOutlined, FileTextOutlined, PlusOutlined, SaveOutlined } from '@ant-design/icons';
+import { DeleteOutlined, EditOutlined, PlusOutlined, SaveOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, Card, Empty, Input, Modal, Popconfirm, Radio, Select, Space, Spin, Tag, Typography, message } from 'antd';
+import { Button, Empty, Input, Modal, Popconfirm, Radio, Select, Space, Spin, Tag, Typography, message } from 'antd';
 import dayjs from 'dayjs';
 import DOMPurify from 'dompurify';
-import 'github-markdown-css/github-markdown-dark.css';
 import { marked } from 'marked';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { errorMessage } from '../api/client';
 import { localDocsApi, type CreateLocalDocInput, type LocalDocView, type UpdateLocalDocInput } from '../api/localDocs';
 import { projectsApi, type ProjectRole } from '../api/projects';
 import { useAuth } from '../store/auth';
+import styles from './MarkdownEditor.module.css';
 
 export type MarkdownEditorMode = 'edit' | 'split' | 'preview';
 
@@ -54,11 +54,9 @@ export function MarkdownEditor({
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-          支持 GitHub 风格 Markdown
-        </Typography.Text>
+    <div className={styles.stack}>
+      <div className={styles.toolbar}>
+        <span className={styles.hint}>支持 GitHub 风格 Markdown</span>
         <Radio.Group
           size="small"
           optionType="button"
@@ -71,14 +69,7 @@ export function MarkdownEditor({
           ]}
         />
       </div>
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: mode === 'split' ? 'minmax(0, 1fr) minmax(0, 1fr)' : 'minmax(0, 1fr)',
-          gap: 12,
-          alignItems: 'stretch',
-        }}
-      >
+      <div className={mode === 'split' ? `${styles.grid} ${styles.gridSplit}` : styles.grid}>
         {mode !== 'preview' && (
           <Input.TextArea
             aria-label="Markdown 正文"
@@ -87,30 +78,16 @@ export function MarkdownEditor({
             placeholder={placeholder}
             style={{
               minHeight,
-              fontFamily: "'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace",
+              fontFamily: 'var(--font-mono)',
               resize: 'vertical',
             }}
             rows={14}
           />
         )}
         {mode !== 'edit' && (
-          <div
-            data-testid="markdown-preview"
-            style={{
-              minHeight,
-              padding: 12,
-              border: '1px solid #30363d',
-              borderRadius: 6,
-              background: '#010409',
-              overflow: 'auto',
-            }}
-          >
+          <div data-testid="markdown-preview" className={styles.preview} style={{ minHeight }}>
             {value.trim() ? (
-              <div
-                className="markdown-body"
-                style={{ background: 'transparent' }}
-                dangerouslySetInnerHTML={{ __html: sanitizedHtml }}
-              />
+              <div className="markdown-body" dangerouslySetInnerHTML={{ __html: sanitizedHtml }} />
             ) : (
               <Typography.Text type="secondary">暂无预览内容</Typography.Text>
             )}
@@ -389,21 +366,17 @@ export function LocalDocsPanel({
 
   return (
     <>
-      <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start' }}>
-        <Card
-          size="small"
-          style={{ width: 320, flexShrink: 0 }}
-          title={projectId ? '项目文档' : '站内文档'}
-          extra={
-            canCreate ? (
+      <div className={styles.docs}>
+        <aside className={styles.rail}>
+          <div className={styles.railHead}>
+            <h2 className={styles.railTitle}>{projectId ? '项目文档' : '站内文档'}</h2>
+            {canCreate ? (
               <Button type="primary" size="small" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>
                 新建文档
               </Button>
-            ) : null
-          }
-          styles={{ body: { padding: 12 } }}
-        >
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 12 }}>
+            ) : null}
+          </div>
+          <div className={styles.filters}>
             <Input
               allowClear
               size="small"
@@ -429,7 +402,7 @@ export function LocalDocsPanel({
           {filteredDocs.length === 0 ? (
             <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无站内文档" />
           ) : (
-            <div role="list" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <div role="list" className={styles.docList}>
               {filteredDocs.map((doc) => {
                 const active = doc.id === effectiveId;
                 return (
@@ -438,77 +411,51 @@ export function LocalDocsPanel({
                     type="button"
                     role="listitem"
                     aria-current={active ? 'true' : undefined}
+                    className={active ? `${styles.docItem} ${styles.docItemActive}` : styles.docItem}
                     onClick={() => {
                       setSelectedId(doc.id);
                       setEditingDocId(null);
                     }}
-                    style={{
-                      width: '100%',
-                      textAlign: 'left',
-                      padding: '8px 10px',
-                      borderRadius: 6,
-                      border: '1px solid',
-                      borderColor: active ? 'rgba(255,255,255,0.24)' : 'transparent',
-                      background: active ? 'rgba(255,255,255,0.08)' : 'transparent',
-                      color: 'inherit',
-                      cursor: 'pointer',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 4,
-                    }}
                   >
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-                      <Typography.Text
-                        strong
-                        style={{
-                          flex: 1,
-                          minWidth: 0,
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        <FileTextOutlined style={{ marginRight: 6 }} />
-                        {doc.title}
-                      </Typography.Text>
+                    <div className={styles.docTitleRow}>
+                      <span className={styles.docTitle}>{doc.title}</span>
                       {!projectId && (
                         <Tag style={{ marginInlineEnd: 0, flexShrink: 0 }}>
                           {doc.project ? doc.project.name : '工作区'}
                         </Tag>
                       )}
                     </div>
-                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    <span className={`${styles.docMeta} mono tabular-nums`}>
                       {doc.author?.username ?? '未知作者'} · {dayjs(doc.updatedAt).format('YYYY-MM-DD HH:mm')}
-                    </Typography.Text>
+                    </span>
                   </button>
                 );
               })}
             </div>
           )}
-        </Card>
+        </aside>
 
-        <Card
-          style={{ flex: 1, minWidth: 0 }}
-          title={
-            !currentDoc ? (
-              '选择一个文档'
-            ) : isEditing ? (
-              <Input
-                aria-label="文档标题"
-                value={draftTitle}
-                onChange={(e) => setDraftTitle(e.target.value)}
-                placeholder="输入文档标题"
-                maxLength={200}
-              />
-            ) : (
-              <Space wrap size={8}>
-                <span>{currentDoc.title}</span>
-                {!projectId && <Tag>{currentDoc.project ? currentDoc.project.name : '工作区'}</Tag>}
-              </Space>
-            )
-          }
-          extra={
-            currentDoc ? (
+        <section className={styles.main}>
+          <header className={styles.mainHead}>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              {!currentDoc ? (
+                <h2 className={styles.mainTitle}>选择一个文档</h2>
+              ) : isEditing ? (
+                <Input
+                  aria-label="文档标题"
+                  value={draftTitle}
+                  onChange={(e) => setDraftTitle(e.target.value)}
+                  placeholder="输入文档标题"
+                  maxLength={200}
+                />
+              ) : (
+                <Space wrap size={8}>
+                  <h2 className={styles.mainTitle}>{currentDoc.title}</h2>
+                  {!projectId && <Tag>{currentDoc.project ? currentDoc.project.name : '工作区'}</Tag>}
+                </Space>
+              )}
+            </div>
+            {currentDoc ? (
               isEditing ? (
                 <Space>
                   <Button onClick={() => setEditingDocId(null)} disabled={updateMut.isPending}>
@@ -520,10 +467,9 @@ export function LocalDocsPanel({
                 </Space>
               ) : (
                 <Space wrap>
-                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                    {currentDoc.author?.username ?? '未知作者'} · 更新于{' '}
-                    {dayjs(currentDoc.updatedAt).format('YYYY-MM-DD HH:mm')}
-                  </Typography.Text>
+                  <span className={`${styles.mainMeta} mono tabular-nums`}>
+                    {currentDoc.author?.username ?? '未知作者'} · 更新于 {dayjs(currentDoc.updatedAt).format('YYYY-MM-DD HH:mm')}
+                  </span>
                   {canEditCurrent && (
                     <Button size="small" icon={<EditOutlined />} onClick={handleStartEdit}>
                       编辑
@@ -543,13 +489,10 @@ export function LocalDocsPanel({
                   )}
                 </Space>
               )
-            ) : null
-          }
-        >
+            ) : null}
+          </header>
           {!currentDoc ? (
-            <Empty
-              description={canCreate ? '点击左侧「新建文档」开始撰写 Markdown 文档' : '暂无可查看的文档'}
-            />
+            <Empty description={canCreate ? '点击左侧「新建文档」开始撰写 Markdown 文档' : '暂无可查看的文档'} />
           ) : detailQuery.isError && !selectedFromList ? (
             <Typography.Text type="danger">{errorMessage(detailQuery.error, '无法读取文档详情')}</Typography.Text>
           ) : isEditing ? (
@@ -564,7 +507,7 @@ export function LocalDocsPanel({
               ) : null}
             </>
           )}
-        </Card>
+        </section>
       </div>
 
       <Modal

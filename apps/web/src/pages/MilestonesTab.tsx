@@ -1,10 +1,11 @@
-import { PlusOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, Card, DatePicker, Empty, Form, Input, Modal, Popconfirm, Progress, Space, Tag, Typography, message } from 'antd';
+import { Button, DatePicker, Empty, Form, Input, Modal, Popconfirm, message } from 'antd';
 import dayjs from 'dayjs';
 import { useState } from 'react';
 import { errorMessage } from '../api/client';
 import { milestonesApi, type MilestoneView } from '../api/milestones';
+import { PlusIcon } from '../components/Icons';
+import { StatusPill } from '../components/StatusPill';
 
 export function MilestonesTab(props: { projectId: string; isOwner: boolean }) {
   const queryClient = useQueryClient();
@@ -55,52 +56,107 @@ export function MilestonesTab(props: { projectId: string; isOwner: boolean }) {
   return (
     <>
       {props.isOwner && (
-        <Button icon={<PlusOutlined />} style={{ marginBottom: 12 }} onClick={() => setCreating(true)}>
+        <button
+          type="button"
+          onClick={() => setCreating(true)}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 6,
+            height: 32,
+            marginBottom: 12,
+            padding: '0 14px',
+            color: 'var(--cta-fg)',
+            font: 'inherit',
+            fontSize: 13,
+            fontWeight: 500,
+            background: 'var(--cta-bg)',
+            border: 0,
+            borderRadius: 999,
+            cursor: 'pointer',
+          }}
+        >
+          <PlusIcon />
           新建里程碑
-        </Button>
+        </button>
       )}
       {rows.length === 0 ? (
         <Empty description="还没有里程碑。没有里程碑时，项目进度按全部未关闭任务计算。" />
       ) : (
-        <Space direction="vertical" style={{ width: '100%' }} size={12}>
-          {rows.map((m) => (
-            <Card
-              key={m.id}
-              size="small"
-              title={
-                <Space>
-                  {m.name}
-                  {m.overdue && <Tag color="error">逾期</Tag>}
-                </Space>
-              }
-              extra={
-                props.isOwner && (
-                  <Space>
-                    <Button type="link" size="small" onClick={() => setEditing(m)}>
-                      编辑
-                    </Button>
-                    <Popconfirm title="删除后任务会保留，只是不再归入该里程碑" onConfirm={() => removeMut.mutate(m.id)}>
-                      <Button type="link" size="small" danger>
-                        删除
+        <div>
+          {rows.map((m) => {
+            const done = m.progress >= 100;
+            const range = milestoneRange(m);
+            return (
+              <div key={m.id} className="calm-row">
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+                    <span style={{ color: 'var(--ink-1)', fontWeight: 500 }}>{m.name}</span>
+                    <StatusPill tone={m.overdue ? 'danger' : done ? 'ok' : 'neutral'} dot>
+                      {m.overdue ? '逾期' : done ? '已完成' : '进行中'}
+                    </StatusPill>
+                    <span className="mono tabular-nums" style={{ color: 'var(--ink-3)', fontSize: 12 }}>
+                      {m.taskCount} 个未关闭任务
+                    </span>
+                  </div>
+                  <div
+                    role="progressbar"
+                    aria-valuenow={m.progress}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-label={`${m.name}进度`}
+                    style={{
+                      width: 'min(420px, 100%)',
+                      height: 4,
+                      marginTop: 8,
+                      overflow: 'hidden',
+                      background: 'var(--bg-tinted)',
+                      borderRadius: 999,
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: `${Math.max(0, Math.min(100, m.progress))}%`,
+                        height: '100%',
+                        background: done ? 'var(--sig-ok)' : 'var(--ink-1)',
+                        borderRadius: 999,
+                      }}
+                    />
+                  </div>
+                </div>
+                {props.isOwner ? (
+                  <div className="row-right">
+                    <div className="row-meta-rest">
+                      <span
+                        className="mono tabular-nums"
+                        style={{ color: m.overdue ? 'var(--sig-danger)' : 'var(--ink-3)', fontSize: 12 }}
+                      >
+                        {range}
+                      </span>
+                    </div>
+                    <div className="row-actions-hover">
+                      <Button type="link" size="small" onClick={() => setEditing(m)}>
+                        编辑
                       </Button>
-                    </Popconfirm>
-                  </Space>
-                )
-              }
-            >
-              <Progress percent={m.progress} status={m.overdue ? 'exception' : undefined} style={{ maxWidth: 420 }} />
-              <Space style={{ marginTop: 8 }} wrap>
-                {m.startDate && (
-                  <Typography.Text type="secondary">开始 {dayjs(m.startDate).format('YYYY-MM-DD')}</Typography.Text>
+                      <Popconfirm title="删除后任务会保留，只是不再归入该里程碑" onConfirm={() => removeMut.mutate(m.id)}>
+                        <Button type="link" size="small" danger>
+                          删除
+                        </Button>
+                      </Popconfirm>
+                    </div>
+                  </div>
+                ) : (
+                  <span
+                    className="mono tabular-nums"
+                    style={{ color: m.overdue ? 'var(--sig-danger)' : 'var(--ink-3)', fontSize: 12 }}
+                  >
+                    {range}
+                  </span>
                 )}
-                <Typography.Text type={m.overdue ? 'danger' : 'secondary'}>
-                  {m.dueDate ? `截止 ${dayjs(m.dueDate).format('YYYY-MM-DD')}` : '未设截止日期'}
-                </Typography.Text>
-                <Typography.Text type="secondary">{m.taskCount} 个未关闭任务</Typography.Text>
-              </Space>
-            </Card>
-          ))}
-        </Space>
+              </div>
+            );
+          })}
+        </div>
       )}
 
       <Modal title="新建里程碑" open={creating} onCancel={() => setCreating(false)} footer={null} destroyOnHidden>
@@ -194,4 +250,10 @@ export function MilestonesTab(props: { projectId: string; isOwner: boolean }) {
       </Modal>
     </>
   );
+}
+
+function milestoneRange(m: MilestoneView): string {
+  const start = m.startDate ? `开始 ${dayjs(m.startDate).format('YYYY-MM-DD')}` : '';
+  const due = m.dueDate ? `截止 ${dayjs(m.dueDate).format('YYYY-MM-DD')}` : '未设截止日期';
+  return start ? `${start} · ${due}` : due;
 }

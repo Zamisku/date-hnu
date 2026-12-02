@@ -1,20 +1,36 @@
-import { PlusOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, DatePicker, Descriptions, Divider, Drawer, Form, Input, Modal, Select, Table, Tabs, Tag, message } from 'antd';
+import { Button, DatePicker, Form, Input, Modal, Select, Spin, message } from 'antd';
 import type { Dayjs } from 'dayjs';
 import dayjs from 'dayjs';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { errorMessage } from '../api/client';
 import { reportsApi, type ReportView } from '../api/reports';
 import { AttachmentPanel } from '../components/AttachmentPanel';
+import { MarkdownEditor } from '../components/MarkdownEditor';
+import { StatusPill } from '../components/StatusPill';
 import { useAuth } from '../store/auth';
+import styles from './ReportsPage.module.css';
+
+type WeekFilter = 'all' | 'week';
+type KindFilter = 'all' | 'period' | 'note';
+
+function inThisWeek(value: string): boolean {
+  const date = dayjs(value);
+  return date.isAfter(dayjs().startOf('week').subtract(1, 'millisecond')) && date.isBefore(dayjs().endOf('week').add(1, 'millisecond'));
+}
+
+function hasPeriod(row: ReportView): boolean {
+  return Boolean(row.periodStart || row.periodEnd);
+}
 
 export function ReportsPage() {
   const queryClient = useQueryClient();
   const user = useAuth((s) => s.user);
   const [params, setParams] = useSearchParams();
   const [creating, setCreating] = useState(false);
+  const [week, setWeek] = useState<WeekFilter>('all');
+  const [kind, setKind] = useState<KindFilter>('all');
   const tab = params.get('tab') === 'inbox' ? 'inbox' : 'mine';
 
   useEffect(() => {
@@ -48,6 +64,17 @@ export function ReportsPage() {
     setParams(nextParams);
   }
 
+  const openItem = useCallback(
+    (id: string) => {
+      setParams((prev) => {
+        const next = new URLSearchParams(prev);
+        next.set('id', id);
+        return next;
+      });
+    },
+    [setParams],
+  );
+
   const createMut = useMutation({
     mutationFn: reportsApi.create,
     onSuccess: () => {
@@ -59,44 +86,164 @@ export function ReportsPage() {
     onError: (error) => message.error(errorMessage(error)),
   });
 
+  const rows = useMemo(() => {
+    return (list.data ?? []).filter((row) => {
+      if (week === 'week' && !inThisWeek(row.createdAt)) return false;
+      if (kind === 'period' && !hasPeriod(row)) return false;
+      if (kind === 'note' && hasPeriod(row)) return false;
+      return true;
+    });
+  }, [kind, list.data, week]);
+
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+      if (creating) return;
+      const target = event.target;
+      if (
+        target instanceof HTMLElement &&
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)
+      ) {
+        return;
+      }
+      if (rows.length === 0) return;
+      event.preventDefault();
+      const index = rows.findIndex((row) => row.id === openId);
+      const delta = event.key === 'ArrowDown' ? 1 : -1;
+      const nextIndex = index < 0 ? 0 : Math.min(rows.length - 1, Math.max(0, index + delta));
+      const next = rows[nextIndex];
+      if (next && next.id !== openId) openItem(next.id);
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [creating, openId, openItem, rows]);
+
+  const report = detail.data;
+
   return (
     <>
-      <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'flex-end' }}>
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreating(true)}>
-          写汇报
-        </Button>
+      <div className={styles.split}>
+        <aside className={styles.listPane}>
+          <div className={styles.listHead}>
+            <h1 className={styles.listTitle}>汇报</h1>
+            <button type="button" className={styles.pill} onClick={() => setCreating(true)}>
+              写汇报
+            </button>
+          </div>
+          <div className={styles.tabs} role="tablist">
+            <button
+              type="button"
+              role="tab"
+              className={tab === 'mine' ? 'u-tab active' : 'u-tab'}
+              aria-selected={tab === 'mine'}
+              onClick={() => setTab('mine')}
+            >
+              我提交的
+            </button>
+            <button
+              type="button"
+              role="tab"
+              className={tab === 'inbox' ? 'u-tab active' : 'u-tab'}
+              aria-selected={tab === 'inbox'}
+              onClick={() => setTab('inbox')}
+            >
+              发给我的
+            </button>
+          </div>
+          <div className={styles.filters}>
+            <div className="seg-wrap" role="group" aria-label="时间">
+              <button type="button" className={week === 'all' ? 'seg-btn active' : 'seg-btn'} aria-pressed={week === 'all'} onClick={() => setWeek('all')}>
+                全部
+              </button>
+              <button type="button" className={week === 'week' ? 'seg-btn active' : 'seg-btn'} aria-pressed={week === 'week'} onClick={() => setWeek('week')}>
+                本周
+              </button>
+            </div>
+            <div className="seg-wrap" role="group" aria-label="类型">
+              <button type="button" className={kind === 'all' ? 'seg-btn active' : 'seg-btn'} aria-pressed={kind === 'all'} onClick={() => setKind('all')}>
+                全部类型
+              </button>
+              <button type="button" className={kind === 'period' ? 'seg-btn active' : 'seg-btn'} aria-pressed={kind === 'period'} onClick={() => setKind('period')}>
+                周期
+              </button>
+              <button type="button" className={kind === 'note' ? 'seg-btn active' : 'seg-btn'} aria-pressed={kind === 'note'} onClick={() => setKind('note')}>
+                即时
+              </button>
+            </div>
+          </div>
+          <div className={styles.list}>
+            {list.isLoading ? (
+              <div className={styles.loading}>
+                <Spin />
+              </div>
+            ) : rows.length === 0 ? (
+              <p className={styles.muted}>还没有汇报</p>
+            ) : (
+              rows.map((row) => {
+                const active = row.id === openId;
+                return (
+                  <button
+                    key={row.id}
+                    type="button"
+                    className={active ? `${styles.item} ${styles.itemActive}` : styles.item}
+                    aria-current={active ? 'true' : undefined}
+                    onClick={() => openItem(row.id)}
+                  >
+                    <span className={styles.itemTop}>
+                      <span className={styles.itemTitle}>{row.title}</span>
+                      <StatusPill tone={row.readAt ? 'neutral' : 'info'} dot>
+                        {row.readAt ? '已读' : '未读'}
+                      </StatusPill>
+                    </span>
+                    <span className={styles.itemMeta}>
+                      <span>{tab === 'mine' ? row.recipient.username : row.author.username}</span>
+                      <span className="mono tabular-nums">{dayjs(row.createdAt).format('MM-DD HH:mm')}</span>
+                    </span>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </aside>
+        <section className={styles.detail}>
+          {!openId ? (
+            <div className={styles.empty}>选择一篇汇报阅读</div>
+          ) : detail.isLoading ? (
+            <div className={styles.loading}>
+              <Spin />
+            </div>
+          ) : report ? (
+            <div className={styles.detailScroll}>
+              <article className={styles.canvas}>
+                <h2 className={styles.title}>{report.title}</h2>
+                <p className={styles.meta}>
+                  <span>提交人 {report.author.username}</span>
+                  <span>接收人 {report.recipient.username}</span>
+                  <span className="mono tabular-nums">
+                    {report.periodStart || report.periodEnd
+                      ? `${report.periodStart ? dayjs(report.periodStart).format('YYYY-MM-DD') : '—'} 至 ${report.periodEnd ? dayjs(report.periodEnd).format('YYYY-MM-DD') : '—'}`
+                      : '无周期'}
+                  </span>
+                  <span className="mono tabular-nums">{dayjs(report.createdAt).format('YYYY-MM-DD HH:mm')}</span>
+                </p>
+                <div className={styles.prose}>
+                  <MarkdownEditor value={report.content} readOnly />
+                </div>
+                <div className={styles.files}>
+                  <AttachmentPanel
+                    entityType="report"
+                    entityId={report.id}
+                    canUpload={!!user && (report.author.id === user.id || report.recipient.id === user.id)}
+                    canDelete={(att) =>
+                      !!user && (att.uploaderId === user.id || user.roles.some((role) => role.code === 'admin'))
+                    }
+                  />
+                </div>
+              </article>
+            </div>
+          ) : null}
+        </section>
       </div>
-      <Tabs
-        activeKey={tab}
-        onChange={(key) => setTab(key === 'inbox' ? 'inbox' : 'mine')}
-        items={[
-          { key: 'mine', label: '我提交的' },
-          { key: 'inbox', label: '发给我的' },
-        ]}
-      />
-      <Table<ReportView>
-        rowKey="id"
-        loading={list.isLoading}
-        dataSource={list.data}
-        pagination={false}
-        columns={[
-          { title: '标题', dataIndex: 'title' },
-          { title: tab === 'mine' ? '接收人' : '提交人', render: (_, row) => (tab === 'mine' ? row.recipient.username : row.author.username) },
-          {
-            title: '状态',
-            render: (_, row) => <Tag>{row.readAt ? '已读' : '未读'}</Tag>,
-          },
-          { title: '时间', dataIndex: 'createdAt', render: (value: string) => dayjs(value).format('YYYY-MM-DD HH:mm') },
-          {
-            title: '操作',
-            render: (_, row) => (
-              <Button size="small" onClick={() => setParams((prev) => { const next = new URLSearchParams(prev); next.set('id', row.id); return next; })}>
-                查看
-              </Button>
-            ),
-          },
-        ]}
-      />
       <Modal title="写汇报" open={creating} onCancel={() => setCreating(false)} footer={null} destroyOnHidden>
         <Form<{ title: string; content: string; dates?: [Dayjs, Dayjs]; recipientId: string }>
           layout="vertical"
@@ -135,35 +282,6 @@ export function ReportsPage() {
           </Button>
         </Form>
       </Modal>
-      <Drawer title={detail.data?.title ?? '汇报'} open={!!openId} width={480} onClose={() => setParams((prev) => { const next = new URLSearchParams(prev); next.delete('id'); return next; }, { replace: true })}>
-        {detail.data && (
-          <>
-            <Descriptions column={1} size="small">
-              <Descriptions.Item label="提交人">{detail.data.author.username}</Descriptions.Item>
-              <Descriptions.Item label="接收人">{detail.data.recipient.username}</Descriptions.Item>
-              <Descriptions.Item label="周期">
-                {detail.data.periodStart || detail.data.periodEnd
-                  ? `${detail.data.periodStart ? dayjs(detail.data.periodStart).format('YYYY-MM-DD') : '—'} 至 ${detail.data.periodEnd ? dayjs(detail.data.periodEnd).format('YYYY-MM-DD') : '—'}`
-                  : '—'}
-              </Descriptions.Item>
-              <Descriptions.Item label="内容">{detail.data.content}</Descriptions.Item>
-            </Descriptions>
-            <Divider style={{ margin: '16px 0' }} />
-            <AttachmentPanel
-              entityType="report"
-              entityId={detail.data.id}
-              canUpload={
-                !!user &&
-                (detail.data.author.id === user.id || detail.data.recipient.id === user.id)
-              }
-              canDelete={(att) =>
-                !!user &&
-                (att.uploaderId === user.id || user.roles.some((role) => role.code === 'admin'))
-              }
-            />
-          </>
-        )}
-      </Drawer>
     </>
   );
 }

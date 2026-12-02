@@ -1,0 +1,187 @@
+/* OpenAI architectural light (default) + matte neutral dark. No global * reset. */
+:root {
+  color-scheme: light;
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC',
+    'HarmonyOS Sans SC', 'Hiragino Sans GB', 'Noto Sans SC', sans-serif;
+  --font-mono: 'JetBrains Mono', 'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace;
+
+  --bg-canvas: #ffffff;
+  --bg-rail: #f9f9f9;
+  --bg-surface: #ffffff;
+  --bg-tinted: #f5f5f5;
+  --bg-hover: rgba(0, 0, 0, 0.036);
+  --bg-active: rgba(0, 0, 0, 0.058);
+  --hairline: rgba(0, 0, 0, 0.068);
+  --hairline-strong: rgba(0, 0, 0, 0.13);
+
+  --ink-1: #0d0d0d;
+  --ink-2: #5e5e66;
+  --ink-3: #76767e;
+
+  --cta-bg: #141414;
+  --cta-hover: #2b2b2b;
+  --cta-fg: #ffffff;
+
+  --sig-danger: #c83e3b;
+  --sig-danger-bg: rgba(200, 62, 59, 0.08);
+  --sig-warn: #b36f14;
+  --sig-warn-bg: rgba(179, 111, 20, 0.09);
+  --sig-ok: #1e7f53;
+  --sig-ok-bg: rgba(30, 127, 83, 0.09);
+  --sig-info: #2563eb;
+  --sig-info-bg: rgba(37, 99, 235, 0.08);
+  --sig-milestone: #6d28d9;
+  --sig-milestone-bg: rgba(109, 40, 217, 0.08);
+
+  --shadow-omni:
+    0 1px 2px rgba(0, 0, 0, 0.03),
+    0 6px 20px rgba(0, 0, 0, 0.038),
+    0 0 0 1px rgba(0, 0, 0, 0.075);
+  --shadow-omni-focus:
+    0 2px 6px rgba(0, 0, 0, 0.045),
+    0 12px 32px rgba(0, 0, 0, 0.075),
+    0 0 0 1.5px rgba(13, 13, 13, 0.28);
+  --shadow-float:
+    0 2px 6px rgba(0, 0, 0, 0.04),
+    0 16px 40px rgba(0, 0, 0, 0.09),
+    0 0 0 1px rgba(0, 0, 0, 0.065);
+  --shadow-card:
+    0 1px 2px rgba(0, 0, 0, 0.035),
+    0 0 0 1px rgba(0, 0, 0, 0.065);
+
+  --dot-bg: #fbfbfb;
+  --dot-rgb: 18, 18, 20;
+
+  scrollbar-width: thin;
+  scrollbar-color: var(--hairline-strong) transparent;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --bg-canvas: #1c1c1c;
+  --bg-rail: #141414;
+  --bg-surface: #242424;
+  --bg-tinted: #252525;
+  --bg-hover: rgba(255, 255, 255, 0.045);
+  --bg-active: rgba(255, 255, 255, 0.082);
+  --hairline: rgba(255, 255, 255, 0.075);
+  --hairline-strong: rgba(255, 255, 255, 0.15);
+
+  --ink-1: #f0f0f0;
+  --ink-2: #9b9b9f;
+  --ink-3: #84848a;
+
+  --cta-bg: #f0f0f0;
+  --cta-hover: #ffffff;
+  --cta-fg: #121212;
+
+  --sig-danger: #e56b6f;
+  --sig-danger-bg: rgba(229, 107, 111, 0.14);
+  --sig-warn: #dca34a;
+  --sig-warn-bg: rgba(220, 163, 74, 0.14);
+  --sig-ok: #4cb382;
+  --sig-ok-bg: rgba(76, 179, 130, 0.14);
+  --sig-info: #60a5fa;
+  --sig-info-bg: rgba(96, 165, 250, 0.14);
+  --sig-milestone: #a78bfa;
+  --sig-milestone-bg: rgba(167, 139, 250, 0.14);
+
+  --shadow-omni:
+    0 2px 6px rgba(0, 0, 0, 0.22),
+    0 12px 32px rgba(0, 0, 0, 0.28),
+    0 0 0 1px rgba(255, 255, 255, 0.09),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  --shadow-omni-focus:
+    0 4px 12px rgba(0, 0, 0, 0.28),
+    0 16px 40px rgba(0, 0, 0, 0.36),
+    0 0 0 1.5px rgba(255, 255, 255, 0.26),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --shadow-float:
+    0 8px 24px rgba(0, 0, 0, 0.42),
+    0 24px 56px rgba(0, 0, 0, 0.5),
+    0 0 0 1px rgba(255, 255, 255, 0.1),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --shadow-card:
+    0 2px 6px rgba(0, 0, 0, 0.22),
+    0 0 0 1px rgba(255, 255, 255, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.04);
+
+  --dot-bg: #141414;
+  --dot-rgb: 235, 235, 238;
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --hairline: rgba(0, 0, 0, 0.32);
+    --hairline-strong: rgba(0, 0, 0, 0.62);
+    --ink-2: #3a3a40;
+    --ink-3: #45454c;
+    --bg-hover: rgba(0, 0, 0, 0.08);
+    --bg-active: rgba(0, 0, 0, 0.12);
+  }
+
+  :root[data-theme='dark'] {
+    --hairline: rgba(255, 255, 255, 0.34);
+    --hairline-strong: rgba(255, 255, 255, 0.68);
+    --ink-2: #d4d4d8;
+    --ink-3: #c6c6cc;
+    --bg-hover: rgba(255, 255, 255, 0.1);
+    --bg-active: rgba(255, 255, 255, 0.16);
+  }
+}
+
+@media (forced-colors: active) {
+  :root {
+    --bg-canvas: Canvas;
+    --bg-rail: Canvas;
+    --bg-surface: Canvas;
+    --bg-tinted: Canvas;
+    --bg-hover: Canvas;
+    --bg-active: Highlight;
+    --hairline: CanvasText;
+    --hairline-strong: CanvasText;
+    --ink-1: CanvasText;
+    --ink-2: CanvasText;
+    --ink-3: CanvasText;
+    --cta-bg: ButtonText;
+    --cta-hover: Highlight;
+    --cta-fg: ButtonFace;
+    --sig-danger: CanvasText;
+    --sig-danger-bg: Canvas;
+    --sig-warn: CanvasText;
+    --sig-warn-bg: Canvas;
+    --sig-ok: CanvasText;
+    --sig-ok-bg: Canvas;
+    --sig-info: CanvasText;
+    --sig-info-bg: Canvas;
+    --sig-milestone: CanvasText;
+    --sig-milestone-bg: Canvas;
+    --dot-bg: Canvas;
+    --shadow-omni: none;
+    --shadow-omni-focus: none;
+    --shadow-float: none;
+    --shadow-card: none;
+  }
+}
+
+@supports not (scrollbar-color: auto) {
+  html::-webkit-scrollbar,
+  body::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  html::-webkit-scrollbar-thumb,
+  body::-webkit-scrollbar-thumb {
+    background: rgba(120, 120, 128, 0.45);
+    border: 2px solid transparent;
+    border-radius: 999px;
+    background-clip: padding-box;
+  }
+
+  html::-webkit-scrollbar-track,
+  body::-webkit-scrollbar-track {
+    background: transparent;
+  }
+}

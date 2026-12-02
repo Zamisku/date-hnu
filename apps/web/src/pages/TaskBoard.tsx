@@ -1,4 +1,3 @@
-import { PlusOutlined } from '@ant-design/icons';
 import {
   DndContext,
   PointerSensor,
@@ -9,7 +8,7 @@ import {
   type DragEndEvent,
 } from '@dnd-kit/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, Card, Collapse, DatePicker, Divider, Drawer, Form, Input, Mentions, Select, Space, Tag, Typography, message } from 'antd';
+import { Button, DatePicker, Divider, Drawer, Form, Input, Mentions, Select, message } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
 import { commentsApi } from '../api/comments';
@@ -26,7 +25,11 @@ import {
   type TaskView,
 } from '../api/tasks';
 import { AttachmentPanel } from '../components/AttachmentPanel';
-import { canDragTaskCard, canTransitionTask } from '../lib/task-transitions';
+import { PlusIcon } from '../components/Icons';
+import { StatusPill, type StatusPillTone } from '../components/StatusPill';
+import { StatusRing } from '../components/StatusRing';
+import { canDragTaskCard, canTransitionTask, TASK_TRANSITIONS } from '../lib/task-transitions';
+import styles from './TaskBoard.module.css';
 
 interface Props {
   projectId: string;
@@ -34,13 +37,45 @@ interface Props {
   canEdit: boolean;
   isOwner: boolean;
   openTaskId?: string | null;
+  defaultView?: 'list' | 'board';
 }
 
-export function TaskBoard({ projectId, members, canEdit, isOwner, openTaskId }: Props) {
+const LIST_GROUPS: TaskStatus[] = ['todo', 'doing', 'review', 'done', 'closed'];
+
+const PRIMARY_NEXT: Partial<Record<TaskStatus, TaskStatus>> = {
+  todo: 'doing',
+  doing: 'review',
+  review: 'done',
+};
+
+function priorityTone(priority: TaskPriority): StatusPillTone {
+  if (priority === 'urgent') return 'danger';
+  if (priority === 'high') return 'warn';
+  if (priority === 'mid') return 'info';
+  return 'neutral';
+}
+
+function formatTaskWhen(task: TaskView): string | null {
+  if (task.startDate && task.dueDate) {
+    return `${dayjs(task.startDate).format('MM-DD')} ~ ${dayjs(task.dueDate).format('MM-DD')}`;
+  }
+  if (task.startDate) return `起 ${dayjs(task.startDate).format('MM-DD')}`;
+  if (task.dueDate) return dayjs(task.dueDate).format('MM-DD');
+  return null;
+}
+
+function primaryNext(status: TaskStatus, isOwner: boolean): TaskStatus | null {
+  const next = PRIMARY_NEXT[status];
+  if (!next || !canTransitionTask(status, next, isOwner)) return null;
+  return next;
+}
+
+export function TaskBoard({ projectId, members, canEdit, isOwner, openTaskId, defaultView = 'board' }: Props) {
   const queryClient = useQueryClient();
   const tasks = useQuery({ queryKey: ['tasks', projectId], queryFn: () => tasksApi.list(projectId) });
   const milestones = useQuery({ queryKey: ['milestones', projectId], queryFn: () => milestonesApi.list(projectId) });
   const [creating, setCreating] = useState(false);
+  const [view, setView] = useState<'list' | 'board'>(defaultView);
   const [activeId, setActiveId] = useState<string | null>(openTaskId ?? null);
   useEffect(() => {
     if (openTaskId) setActiveId(openTaskId);
@@ -82,35 +117,77 @@ export function TaskBoard({ projectId, members, canEdit, isOwner, openTaskId }: 
 
   return (
     <>
-      {canEdit && (
-        <Button icon={<PlusOutlined />} style={{ marginBottom: 12 }} onClick={() => setCreating(true)}>
-          新建任务
-        </Button>
-      )}
-      <DndContext sensors={sensors} onDragEnd={onDragEnd}>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 12 }}>
-          {BOARD_COLUMNS.map((status) => (
-            <Column
-              key={status}
-              status={status}
-              tasks={topLevel.filter((t) => t.status === status)}
-              milestoneName={milestoneName}
-              draggable={canEdit}
-              isOwner={isOwner}
-              onOpen={(t) => setActiveId(t.id)}
-            />
-          ))}
+      <div className={styles.toolbar}>
+        <div className="seg-wrap" role="group" aria-label="任务视图">
+          <button
+            type="button"
+            className={`seg-btn${view === 'list' ? ' active' : ''}`}
+            aria-pressed={view === 'list'}
+            onClick={() => setView('list')}
+          >
+            列表
+          </button>
+          <button
+            type="button"
+            className={`seg-btn${view === 'board' ? ' active' : ''}`}
+            aria-pressed={view === 'board'}
+            onClick={() => setView('board')}
+          >
+            看板
+          </button>
         </div>
-      </DndContext>
+        {canEdit && (
+          <button type="button" className={styles.primary} onClick={() => setCreating(true)}>
+            <PlusIcon />
+            新建任务
+          </button>
+        )}
+      </div>
 
-      {closed.length > 0 && (
-        <Collapse
-          style={{ marginTop: 12 }}
-          items={[{ key: 'closed', label: `已关闭（${closed.length}）`, children: closed.map((t) => t.title).join('、') }]}
+      {view === 'list' ? (
+        <GroupedList
+          tasks={topLevel}
+          milestoneName={milestoneName}
+          canEdit={canEdit}
+          isOwner={isOwner}
+          onOpen={(t) => setActiveId(t.id)}
+          onMove={(id, status) => moveMut.mutate({ id, status })}
         />
+      ) : (
+        <>
+          <DndContext sensors={sensors} onDragEnd={onDragEnd}>
+            <div className={styles.board}>
+              {BOARD_COLUMNS.map((status) => (
+                <Column
+                  key={status}
+                  status={status}
+                  tasks={topLevel.filter((t) => t.status === status)}
+                  milestoneName={milestoneName}
+                  draggable={canEdit}
+                  isOwner={isOwner}
+                  onOpen={(t) => setActiveId(t.id)}
+                />
+              ))}
+            </div>
+          </DndContext>
+          {closed.length > 0 && (
+            <details className={styles.closed}>
+              <summary>
+                已关闭（<span className="mono tabular-nums">{closed.length}</span>）
+              </summary>
+              <div className={styles.closedList}>
+                {closed.map((t) => (
+                  <button key={t.id} type="button" className={styles.closedItem} onClick={() => setActiveId(t.id)}>
+                    {t.title}
+                  </button>
+                ))}
+              </div>
+            </details>
+          )}
+        </>
       )}
 
-      <Drawer title="新建任务" open={creating} onClose={() => setCreating(false)} destroyOnHidden width={420}>
+      <Drawer title="新建任务" open={creating} onClose={() => setCreating(false)} destroyOnHidden size={420}>
         <TaskForm
           members={members}
           milestones={milestones.data ?? []}
@@ -138,6 +215,113 @@ export function TaskBoard({ projectId, members, canEdit, isOwner, openTaskId }: 
   );
 }
 
+function GroupedList({
+  tasks,
+  milestoneName,
+  canEdit,
+  isOwner,
+  onOpen,
+  onMove,
+}: {
+  tasks: TaskView[];
+  milestoneName: Map<string, string>;
+  canEdit: boolean;
+  isOwner: boolean;
+  onOpen: (t: TaskView) => void;
+  onMove: (id: string, status: TaskStatus) => void;
+}) {
+  const groups = LIST_GROUPS.map((status) => ({ status, tasks: tasks.filter((t) => t.status === status) })).filter(
+    (group) => group.tasks.length > 0,
+  );
+  if (groups.length === 0) return <p className={styles.empty}>还没有任务</p>;
+
+  return (
+    <div className={styles.groups}>
+      {groups.map((group) => (
+        <section key={group.status}>
+          <div className={styles.groupHead}>
+            <span>{TASK_STATUS_LABEL[group.status]}</span>
+            <span className="mono tabular-nums">{group.tasks.length}</span>
+          </div>
+          {group.tasks.map((task) => {
+            const when = formatTaskWhen(task);
+            const next = primaryNext(task.status, isOwner);
+            const transitions = TASK_TRANSITIONS[task.status].filter((edge) =>
+              canTransitionTask(task.status, edge.to, isOwner),
+            );
+            return (
+              <div key={task.id} className="calm-row">
+                <StatusRing
+                  status={task.status}
+                  overdue={task.overdue}
+                  disabled={!canEdit || !next}
+                  title={next ? `改为${TASK_STATUS_LABEL[next]}` : TASK_STATUS_LABEL[task.status]}
+                  onClick={
+                    canEdit && next
+                      ? (event) => {
+                          event.stopPropagation();
+                          onMove(task.id, next);
+                        }
+                      : undefined
+                  }
+                />
+                <button type="button" className={styles.taskMain} onClick={() => onOpen(task)}>
+                  <span className={styles.taskTitle}>{task.title}</span>
+                  <span className={styles.inlineMeta}>
+                    <StatusPill tone={priorityTone(task.priority)}>{TASK_PRIORITY_LABEL[task.priority]}</StatusPill>
+                    {task.status === 'review' && (
+                      <StatusPill tone="warn" dot>
+                        {TASK_STATUS_LABEL.review}
+                      </StatusPill>
+                    )}
+                    {task.overdue && <StatusPill tone="danger">逾期</StatusPill>}
+                    {task.assignee && <span>{task.assignee.username}</span>}
+                    {task.milestoneId && milestoneName.get(task.milestoneId) && (
+                      <StatusPill>{milestoneName.get(task.milestoneId)}</StatusPill>
+                    )}
+                  </span>
+                </button>
+                {canEdit ? (
+                  <div className="row-right">
+                    <div className="row-meta-rest">
+                      {when && (
+                        <span className={`mono tabular-nums ${styles.due} ${task.overdue ? styles.dueDanger : ''}`}>
+                          {when}
+                        </span>
+                      )}
+                    </div>
+                    <div className="row-actions-hover">
+                      {transitions.map((edge) => (
+                        <button
+                          key={edge.to}
+                          type="button"
+                          className={styles.linkBtn}
+                          onClick={() => onMove(task.id, edge.to)}
+                        >
+                          {TASK_STATUS_LABEL[edge.to]}
+                        </button>
+                      ))}
+                      <button type="button" className={styles.linkBtn} onClick={() => onOpen(task)}>
+                        编辑
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  when && (
+                    <span className={`mono tabular-nums ${styles.due} ${task.overdue ? styles.dueDanger : ''}`}>
+                      {when}
+                    </span>
+                  )
+                )}
+              </div>
+            );
+          })}
+        </section>
+      ))}
+    </div>
+  );
+}
+
 function Column({
   status,
   tasks,
@@ -155,10 +339,17 @@ function Column({
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: status });
   return (
-    <div ref={setNodeRef} className={isOver ? 'board-column board-column-over' : 'board-column'}>
-      <Typography.Text style={{ color: '#8b949e' }}>
-        {TASK_STATUS_LABEL[status]}（{tasks.length}）
-      </Typography.Text>
+    <div ref={setNodeRef} className={isOver ? `${styles.column} ${styles.columnOver}` : styles.column}>
+      <div className={styles.columnHead}>
+        {status === 'review' ? (
+          <StatusPill tone="warn" dot>
+            {TASK_STATUS_LABEL[status]}
+          </StatusPill>
+        ) : (
+          <span>{TASK_STATUS_LABEL[status]}</span>
+        )}
+        <span className="mono tabular-nums">{tasks.length}</span>
+      </div>
       {tasks.map((t) => (
         <TaskCard
           key={t.id}
@@ -184,40 +375,30 @@ function TaskCard({
   onOpen: (t: TaskView) => void;
 }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: task.id, disabled: !draggable });
+  const when = formatTaskWhen(task);
   return (
-    <Card
+    <div
       ref={setNodeRef}
-      size="small"
-      style={{
-        marginTop: 8,
-        opacity: isDragging ? 0.4 : 1,
-        cursor: draggable ? 'grab' : 'pointer',
-        borderColor: task.overdue ? '#f85149' : undefined,
-        background: task.overdue ? 'rgba(248,81,73,0.12)' : undefined,
-      }}
-      onClick={() => onOpen(task)}
+      className={task.overdue ? `${styles.card} ${styles.cardOverdue}` : styles.card}
+      style={{ opacity: isDragging ? 0.4 : 1, cursor: draggable ? 'grab' : 'pointer' }}
       {...attributes}
       {...listeners}
+      onClick={() => onOpen(task)}
     >
-      <Space direction="vertical" size={4}>
-        <span>{task.title}</span>
-        <Space size={4} wrap>
-          <Tag color={task.priority === 'urgent' ? 'error' : undefined}>{TASK_PRIORITY_LABEL[task.priority]}</Tag>
-          {task.overdue && <Tag color="error">逾期</Tag>}
-          {task.assignee && <Typography.Text type="secondary">{task.assignee.username}</Typography.Text>}
-          {milestoneName && <Typography.Text type="secondary">{milestoneName}</Typography.Text>}
-          {(task.startDate || task.dueDate) && (
-            <Typography.Text type={task.overdue ? 'danger' : 'secondary'}>
-              {task.startDate && task.dueDate
-                ? `${dayjs(task.startDate).format('MM-DD')} ~ ${dayjs(task.dueDate).format('MM-DD')}`
-                : task.startDate
-                  ? `起 ${dayjs(task.startDate).format('MM-DD')}`
-                  : dayjs(task.dueDate).format('MM-DD')}
-            </Typography.Text>
-          )}
-        </Space>
-      </Space>
-    </Card>
+      <div className={styles.cardTitle}>{task.title}</div>
+      <div className={styles.cardMeta}>
+        <StatusPill tone={priorityTone(task.priority)}>{TASK_PRIORITY_LABEL[task.priority]}</StatusPill>
+        {task.status === 'review' && (
+          <StatusPill tone="warn" dot>
+            {TASK_STATUS_LABEL.review}
+          </StatusPill>
+        )}
+        {task.overdue && <StatusPill tone="danger">逾期</StatusPill>}
+        {task.assignee && <span>{task.assignee.username}</span>}
+        {milestoneName && <span>{milestoneName}</span>}
+        {when && <span className={`mono tabular-nums ${task.overdue ? styles.dueDanger : ''}`}>{when}</span>}
+      </div>
+    </div>
   );
 }
 
@@ -342,7 +523,7 @@ function TaskDrawer(props: {
   const [adding, setAdding] = useState(false);
 
   return (
-    <Drawer title={task?.title} open={!!task} onClose={props.onClose} width={460} destroyOnHidden>
+    <Drawer title={task?.title} open={!!task} onClose={props.onClose} size={460} destroyOnHidden>
       {task && props.canEdit && (
         <TaskForm
           key={task.id}
@@ -357,24 +538,22 @@ function TaskDrawer(props: {
         />
       )}
       {task && !props.canEdit && (
-        <Typography.Paragraph>
-          {task.overdue && <Tag color="error">逾期</Tag>}
-          {task.description || '无描述'}
-        </Typography.Paragraph>
+        <p>
+          {task.overdue && <StatusPill tone="danger">逾期</StatusPill>} {task.description || '无描述'}
+        </p>
       )}
 
       {task && !task.parentId && (
         <>
-          <Typography.Title level={5}>子任务</Typography.Title>
+          <h3>子任务</h3>
           {subtasks.map((s) => (
-            <div key={s.id} style={{ marginBottom: 6 }}>
-              <Tag>{TASK_STATUS_LABEL[s.status]}</Tag>
-              {s.overdue && <Tag color="error">逾期</Tag>}
-              {s.title}
+            <div key={s.id} className={styles.subtask}>
+              <StatusPill>{TASK_STATUS_LABEL[s.status]}</StatusPill>{' '}
+              {s.overdue && <StatusPill tone="danger">逾期</StatusPill>} {s.title}
             </div>
           ))}
           {props.canEdit && !adding && (
-            <Button size="small" icon={<PlusOutlined />} onClick={() => setAdding(true)}>
+            <Button size="small" icon={<PlusIcon />} onClick={() => setAdding(true)}>
               添加子任务
             </Button>
           )}
@@ -442,18 +621,16 @@ function TaskComments(props: { taskId: string; members: ProjectMemberView[]; can
   const [pending, setPending] = useState(false);
 
   return (
-    <div style={{ marginTop: 24 }}>
-      <Typography.Title level={5}>评论</Typography.Title>
-      {(comments.data ?? []).length === 0 && (
-        <Typography.Text type="secondary">还没有评论</Typography.Text>
-      )}
+    <div className={styles.comments}>
+      <h3>评论</h3>
+      {(comments.data ?? []).length === 0 && <span className={styles.due}>还没有评论</span>}
       {(comments.data ?? []).map((c) => (
-        <div key={c.id} style={{ marginTop: 12 }}>
-          <Space>
-            <Typography.Text strong>{c.author.username}</Typography.Text>
-            <Typography.Text type="secondary">{dayjs(c.createdAt).format('MM-DD HH:mm')}</Typography.Text>
-          </Space>
-          <div style={{ whiteSpace: 'pre-wrap' }}>{c.content}</div>
+        <div key={c.id} className={styles.comment}>
+          <div className={styles.inlineMeta}>
+            <strong>{c.author.username}</strong>
+            <span className="mono tabular-nums">{dayjs(c.createdAt).format('MM-DD HH:mm')}</span>
+          </div>
+          <div className={styles.commentBody}>{c.content}</div>
         </div>
       ))}
       {props.canEdit && (

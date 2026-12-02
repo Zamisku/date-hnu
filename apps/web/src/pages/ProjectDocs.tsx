@@ -1,7 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { Card, List, Spin, Typography } from 'antd';
 import { useState } from 'react';
-import 'github-markdown-css/github-markdown-dark.css';
 import { errorMessage } from '../api/client';
 import { projectsApi } from '../api/projects';
 
@@ -26,20 +25,32 @@ export function ProjectDocs({ projectId, githubRepo }: { projectId: string; gith
   if (docs.isError) return <Typography.Text type="danger">{errorMessage(docs.error, '无法读取文档列表')}</Typography.Text>;
 
   return (
-    <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start' }}>
+    <div style={{ display: 'flex', alignItems: 'stretch', minHeight: 420, background: 'var(--bg-canvas)' }}>
       <List
-        style={{ width: 320, background: '#0b0e14' }}
+        style={{ width: 320, flex: 'none', background: 'var(--bg-rail)', borderRight: '1px solid var(--hairline)' }}
         size="small"
         header={<Typography.Text type="secondary">{docs.data?.repo}</Typography.Text>}
         dataSource={docs.data?.files ?? []}
         locale={{ emptyText: '仓库里没有 markdown、rst 或 txt 文档' }}
-        renderItem={(item) => (
-          <List.Item style={{ cursor: 'pointer', background: item.path === path ? 'rgba(255,255,255,0.08)' : undefined }} onClick={() => setPath(item.path)}>
-            {item.path}
-          </List.Item>
-        )}
+        renderItem={(item) => {
+          const selected = item.path === path;
+          return (
+            <List.Item
+              className={selected ? 'doc-active' : undefined}
+              style={{ cursor: 'pointer', background: selected ? 'var(--bg-active)' : undefined }}
+              aria-current={selected ? 'true' : undefined}
+              onClick={() => setPath(item.path)}
+            >
+              {item.path}
+            </List.Item>
+          );
+        }}
       />
-      <Card style={{ flex: 1 }} title={path ?? '选择一个文件'} extra={<Typography.Text type="secondary">只读，来自 GitHub</Typography.Text>}>
+      <Card
+        style={{ flex: 1, background: 'var(--bg-canvas)', border: 0, boxShadow: 'none' }}
+        title={path ?? '选择一个文件'}
+        extra={<Typography.Text type="secondary">只读，来自 GitHub</Typography.Text>}
+      >
         {file.isLoading && <Spin />}
         {file.isError && <Typography.Text type="danger">{errorMessage(file.error, '无法读取文档')}</Typography.Text>}
         {file.data && <div className="markdown-body" dangerouslySetInnerHTML={{ __html: file.data.html }} />}

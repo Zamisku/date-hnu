@@ -1,0 +1,196 @@
+.chart {
+  color: var(--ink-1);
+}
+
+.summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  margin-bottom: 14px;
+}
+
+.summaryMain,
+.legend,
+.railLine,
+.railSub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.projectName {
+  color: var(--ink-1);
+  font-weight: 500;
+}
+
+.legendItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-3);
+  font-size: 12px;
+}
+
+.swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+
+.swatchMilestone {
+  background: var(--sig-milestone);
+}
+
+.swatchDoing {
+  background: var(--sig-info);
+}
+
+.swatchDone {
+  background: var(--sig-ok);
+}
+
+.swatchOverdue {
+  background: var(--sig-danger);
+}
+
+.note {
+  margin-bottom: 12px;
+}
+
+.scroll {
+  overflow-x: auto;
+}
+
+.canvas {
+  min-width: 680px;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(260px, 340px) minmax(420px, 1fr);
+  align-items: center;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.rowHead {
+  background: var(--bg-tinted);
+}
+
+.rowInfo {
+  background: var(--sig-info-bg);
+}
+
+.rowMilestone {
+  background: var(--sig-milestone-bg);
+}
+
+.rowDanger {
+  background: var(--sig-danger-bg);
+}
+
+.rail {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  padding: 10px 12px;
+  background: inherit;
+  border-right: 1px solid var(--hairline);
+}
+
+.railTitle {
+  color: var(--ink-1);
+  font-weight: 500;
+}
+
+.muted {
+  color: var(--ink-3);
+  font-size: 12px;
+}
+
+.dangerText {
+  color: var(--sig-danger);
+}
+
+.sectionLabel {
+  padding: 8px 12px;
+  color: var(--ink-3);
+  font-size: 12px;
+  background: var(--bg-tinted);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.meter {
+  width: 140px;
+  height: 4px;
+  overflow: hidden;
+  background: var(--bg-tinted);
+  border-radius: 999px;
+}
+
+.track {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 40px;
+  background-image: repeating-linear-gradient(
+    to right,
+    var(--hairline) 0,
+    var(--hairline) 1px,
+    transparent 1px,
+    transparent 72px
+  );
+}
+
+.today {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 3;
+  width: 1px;
+  background: var(--sig-danger);
+  pointer-events: none;
+}
+
+.tick {
+  position: absolute;
+  top: 8px;
+  color: var(--ink-3);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.bar {
+  position: absolute;
+  z-index: 2;
+  box-sizing: border-box;
+  overflow: hidden;
+  border-style: solid;
+  border-width: 1px;
+  border-radius: 6px;
+}
+
+.barSingle {
+  border-style: dashed;
+}
+
+.barFill {
+  height: 100%;
+}
+
+.unset {
+  position: relative;
+  z-index: 1;
+  padding-inline: 8px;
+  color: var(--ink-3);
+  font-size: 12px;
+}
+
+.loading,
+.emptyPad {
+  padding: 28px 0;
+  color: var(--ink-3);
+}

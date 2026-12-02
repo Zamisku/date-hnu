@@ -4,6 +4,7 @@ import { useSearchParams } from 'react-router-dom';
 import { projectsApi } from '../api/projects';
 import { AttachmentPanel } from '../components/AttachmentPanel';
 import { LocalDocsPanel } from '../components/MarkdownEditor';
+import { PageShell } from '../components/PageShell';
 import { ProjectDocs } from './ProjectDocs';
 
 type DocsTabKey = 'local' | 'github';
@@ -39,59 +40,61 @@ export function DocsPage() {
   };
 
   return (
-    <Tabs
-      activeKey={activeTab}
-      onChange={handleTabChange}
-      items={[
-        {
-          key: 'local',
-          label: '站内文档',
-          children: (
-            <LocalDocsPanel
-              initialDocId={docId}
-              renderDocFooter={(doc, perms) => (
-                <>
-                  <Divider style={{ margin: '0 0 16px' }} />
-                  <AttachmentPanel
-                    entityType="document"
-                    entityId={doc.id}
-                    canUpload={perms.canEdit}
-                    canDelete={perms.canDelete ? () => true : undefined}
-                  />
-                </>
-              )}
-            />
-          ),
-        },
-        {
-          key: 'github',
-          label: 'GitHub 文档',
-          children: (
-            <>
-              <Typography.Paragraph type="secondary">
-                文档直接读自项目关联的 GitHub 仓库，不在这里编辑。
-              </Typography.Paragraph>
-              <Select
-                showSearch
-                optionFilterProp="label"
-                placeholder="选择项目"
-                style={{ width: 360, marginBottom: 16 }}
-                value={current?.id}
-                onChange={(id) => setParams({ project: id })}
-                options={(projects.data ?? []).map((item) => ({
-                  value: item.id,
-                  label: `${item.name}（${item.githubRepo}）`,
-                }))}
+    <PageShell maxWidth={1180}>
+      <Tabs
+        activeKey={activeTab}
+        onChange={handleTabChange}
+        items={[
+          {
+            key: 'local',
+            label: '站内文档',
+            children: (
+              <LocalDocsPanel
+                initialDocId={docId}
+                renderDocFooter={(doc, perms) => (
+                  <>
+                    <Divider style={{ margin: '0 0 16px' }} />
+                    <AttachmentPanel
+                      entityType="document"
+                      entityId={doc.id}
+                      canUpload={perms.canEdit}
+                      canDelete={perms.canDelete ? () => true : undefined}
+                    />
+                  </>
+                )}
               />
-              {current ? (
-                <ProjectDocs projectId={current.id} githubRepo={current.githubRepo} />
-              ) : (
-                <Typography.Text type="secondary">还没有关联 GitHub 的项目。</Typography.Text>
-              )}
-            </>
-          ),
-        },
-      ]}
-    />
+            ),
+          },
+          {
+            key: 'github',
+            label: 'GitHub 文档',
+            children: (
+              <>
+                <Typography.Paragraph type="secondary">
+                  文档直接读自项目关联的 GitHub 仓库，不在这里编辑。
+                </Typography.Paragraph>
+                <Select
+                  showSearch
+                  optionFilterProp="label"
+                  placeholder="选择项目"
+                  style={{ width: 360, marginBottom: 16 }}
+                  value={current?.id}
+                  onChange={(id) => setParams({ project: id })}
+                  options={(projects.data ?? []).map((item) => ({
+                    value: item.id,
+                    label: `${item.name}（${item.githubRepo}）`,
+                  }))}
+                />
+                {current ? (
+                  <ProjectDocs projectId={current.id} githubRepo={current.githubRepo} />
+                ) : (
+                  <Typography.Text type="secondary">还没有关联 GitHub 的项目。</Typography.Text>
+                )}
+              </>
+            ),
+          },
+        ]}
+      />
+    </PageShell>
   );
 }

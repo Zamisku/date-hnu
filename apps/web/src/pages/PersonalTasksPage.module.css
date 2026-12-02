@@ -1,0 +1,157 @@
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.omni {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 18px;
+  padding: 12px 12px 12px 18px;
+}
+
+.omniMain {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.omniInput {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0;
+  color: var(--ink-1);
+  font: inherit;
+  font-size: 16px;
+  background: transparent;
+  border: 0;
+}
+
+.omniInput::placeholder,
+.notes::placeholder {
+  color: var(--ink-3);
+}
+
+.omniMeta {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-right: 42px;
+}
+
+.date,
+.notes {
+  min-width: 0;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 13px;
+  background: transparent;
+  border: 0;
+}
+
+.date {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.notes {
+  flex: 1;
+}
+
+.send {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  color: var(--cta-fg);
+  background: var(--cta-bg);
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.send:hover {
+  background: var(--cta-hover);
+}
+
+.send:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+
+.rowMain {
+  display: flex;
+  flex: 1;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
+.copy {
+  min-width: 0;
+}
+
+.title {
+  color: var(--ink-1);
+  font-size: 14.5px;
+}
+
+.overdueTitle {
+  color: var(--sig-danger);
+}
+
+.notesLine {
+  margin-top: 2px;
+  color: var(--ink-3);
+  font-size: 12.5px;
+}
+
+.textBtn {
+  height: 26px;
+  padding: 0 8px;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 12.5px;
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.textBtn:hover {
+  color: var(--ink-1);
+  background: var(--bg-active);
+}
+
+.dangerBtn:hover {
+  color: var(--sig-danger);
+}
+
+.hold :global(.row-actions-hover) {
+  pointer-events: auto;
+  transform: none;
+  opacity: 1;
+}
+
+.hold :global(.row-meta-rest) {
+  opacity: 0;
+}
+
+.empty {
+  margin: 28px 0;
+  color: var(--ink-3);
+  font-size: 13.5px;
+}
+
+.count {
+  color: var(--ink-3);
+  font-size: 12.5px;
+}

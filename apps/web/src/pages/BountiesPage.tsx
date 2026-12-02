@@ -1,12 +1,30 @@
-import { PlusOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, Card, Col, DatePicker, Empty, Form, Input, Modal, Popconfirm, Row, Space, Tag, Typography, message } from 'antd';
+import { Button, DatePicker, Form, Input, Modal, Popconfirm, message } from 'antd';
 import dayjs from 'dayjs';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { BOUNTY_STATUS_LABEL, bountiesApi, type BountyInput, type BountyStatus } from '../api/bounties';
+import { BOUNTY_STATUS_LABEL, bountiesApi, type BountyInput, type BountyStatus, type BountyView } from '../api/bounties';
 import { errorMessage } from '../api/client';
+import { PageShell } from '../components/PageShell';
+import { PlusIcon } from '../components/Icons';
+import { StatusPill, type StatusPillTone } from '../components/StatusPill';
 import { hasPermission, useAuth } from '../store/auth';
+import styles from './BountiesPage.module.css';
+
+type BountyFilter = 'all' | BountyStatus;
+
+const FILTERS: Array<{ key: BountyFilter; label: string }> = [
+  { key: 'all', label: '全部' },
+  { key: 'open', label: '招募中' },
+  { key: 'claimed', label: '已认领' },
+  { key: 'closed', label: '已关闭' },
+];
+
+function bountyTone(status: BountyStatus): StatusPillTone {
+  if (status === 'open') return 'info';
+  if (status === 'claimed') return 'warn';
+  return 'neutral';
+}
 
 export function BountiesPage() {
   const me = useAuth((s) => s.user);
@@ -15,12 +33,14 @@ export function BountiesPage() {
   const queryClient = useQueryClient();
   const bounties = useQuery({ queryKey: ['bounties'], queryFn: bountiesApi.list });
   const [open, setOpen] = useState(false);
+  const [filter, setFilter] = useState<BountyFilter>('all');
+  const [pinned, setPinned] = useState<string | null>(null);
 
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: ['bounties'] });
     void queryClient.invalidateQueries({ queryKey: ['projects'] });
   };
-  const fail = (e: unknown) => message.error(errorMessage(e));
+  const fail = (error: unknown) => message.error(errorMessage(error));
 
   const createMut = useMutation({
     mutationFn: (input: BountyInput) => bountiesApi.create(input),
@@ -46,51 +66,69 @@ export function BountiesPage() {
     onError: fail,
   });
 
+  const rows = (bounties.data ?? []).filter((item) => filter === 'all' || item.status === filter);
+
   return (
-    <>
-      {canPost && (
-        <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'flex-end' }}>
-          <Button type="primary" icon={<PlusOutlined />} onClick={() => setOpen(true)}>
-            发布悬赏
-          </Button>
+    <PageShell
+      maxWidth={1040}
+      title="项目悬赏"
+      subtitle="认领后会为你创建项目。"
+      extra={
+        canPost ? (
+          <button type="button" className={styles.publish} onClick={() => setOpen(true)}>
+            <PlusIcon width="14" height="14" /> 发布悬赏
+          </button>
+        ) : null
+      }
+    >
+      <div className={styles.head}>
+        <div className="seg-wrap" role="group" aria-label="悬赏状态">
+          {FILTERS.map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              className={filter === item.key ? 'seg-btn active' : 'seg-btn'}
+              aria-pressed={filter === item.key}
+              onClick={() => setFilter(item.key)}
+            >
+              {item.label}
+            </button>
+          ))}
         </div>
-      )}
+        <span className={`${styles.count} tabular-nums`}>{bounties.data ? rows.length : ''}</span>
+      </div>
 
       {bounties.data?.length === 0 ? (
-        <Empty description="还没有悬赏" />
+        <p className={styles.empty}>还没有悬赏</p>
+      ) : rows.length === 0 ? (
+        <p className={styles.empty}>这个状态下没有悬赏</p>
       ) : (
-        <Row gutter={[16, 16]}>
-          {bounties.data?.map((b) => (
-            <Col key={b.id} xs={24} sm={12} lg={8}>
-              <Card
-                title={b.title}
-                extra={<Tag>{BOUNTY_STATUS_LABEL[b.status]}</Tag>}
-                actions={actionsFor(b, me?.id, canPost, claimMut, closeMut, navigate)}
-              >
-                <Typography.Paragraph ellipsis={{ rows: 3 }} style={{ minHeight: 66 }}>
-                  {b.description || '无描述'}
-                </Typography.Paragraph>
-                <Space direction="vertical" size={2}>
-                  <Typography.Text type="secondary">发布人：{b.poster.username}</Typography.Text>
-                  {b.deadline && (
-                    <Typography.Text type="secondary">截止 {dayjs(b.deadline).format('YYYY-MM-DD')}</Typography.Text>
-                  )}
-                  {b.claimedBy && <Typography.Text type="secondary">认领人：{b.claimedBy.username}</Typography.Text>}
-                </Space>
-              </Card>
-            </Col>
-          ))}
-        </Row>
+        rows.map((item) => (
+          <BountyRow
+            key={item.id}
+            bounty={item}
+            myId={me?.id}
+            canPost={canPost}
+            pinned={pinned === item.id}
+            claimPending={claimMut.isPending}
+            onPin={(next) => setPinned(next ? item.id : null)}
+            onClaim={() => claimMut.mutate(item.id)}
+            onClose={() => closeMut.mutate(item.id)}
+            onOpenProject={() => {
+              if (item.projectId) navigate(`/projects/${item.projectId}`);
+            }}
+          />
+        ))
       )}
 
       <Modal title="发布悬赏" open={open} onCancel={() => setOpen(false)} footer={null} destroyOnHidden>
         <Form<{ title: string; description?: string; deadline?: dayjs.Dayjs }>
           layout="vertical"
-          onFinish={(v) =>
+          onFinish={(value) =>
             createMut.mutate({
-              title: v.title,
-              description: v.description,
-              deadline: v.deadline?.format('YYYY-MM-DD'),
+              title: value.title,
+              description: value.description,
+              deadline: value.deadline?.format('YYYY-MM-DD'),
             })
           }
         >
@@ -108,43 +146,65 @@ export function BountiesPage() {
           </Button>
         </Form>
       </Modal>
-    </>
+    </PageShell>
   );
 }
 
-function actionsFor(
-  b: { id: string; status: BountyStatus; poster: { id: string }; projectId: string | null },
-  myId: string | undefined,
-  canPost: boolean,
-  claimMut: { mutate: (id: string) => void; isPending: boolean },
-  closeMut: { mutate: (id: string) => void },
-  navigate: (path: string) => void,
-) {
-  const nodes = [];
-  if (b.status === 'open' && b.poster.id !== myId) {
-    nodes.push(
-      <Popconfirm key="claim" title="认领后将为你创建项目，确定？" onConfirm={() => claimMut.mutate(b.id)}>
-        <Button type="link" loading={claimMut.isPending}>
-          认领
-        </Button>
-      </Popconfirm>,
-    );
-  }
-  if (b.status === 'open' && b.poster.id === myId && canPost) {
-    nodes.push(
-      <Popconfirm key="close" title="关闭后无人可以再认领，确定？" onConfirm={() => closeMut.mutate(b.id)}>
-        <Button type="link" danger>
-          关闭
-        </Button>
-      </Popconfirm>,
-    );
-  }
-  if (b.status === 'claimed' && b.projectId) {
-    nodes.push(
-      <Button key="project" type="link" onClick={() => navigate(`/projects/${b.projectId}`)}>
-        查看项目
-      </Button>,
-    );
-  }
-  return nodes.length > 0 ? nodes : undefined;
+function BountyRow(props: {
+  bounty: BountyView;
+  myId: string | undefined;
+  canPost: boolean;
+  pinned: boolean;
+  claimPending: boolean;
+  onPin: (open: boolean) => void;
+  onClaim: () => void;
+  onClose: () => void;
+  onOpenProject: () => void;
+}) {
+  const { bounty: b } = props;
+  const canClaim = b.status === 'open' && b.poster.id !== props.myId;
+  const canClose = b.status === 'open' && b.poster.id === props.myId && props.canPost;
+  const canOpen = b.status === 'claimed' && Boolean(b.projectId);
+
+  return (
+    <div className={props.pinned ? `calm-row ${styles.hold}` : 'calm-row'}>
+      <div className={styles.copy}>
+        <div className={styles.title}>{b.title}</div>
+        <div className={styles.desc}>{b.description || '无描述'}</div>
+        <div className={styles.metaLine}>
+          发布人 {b.poster.username}
+          {b.claimedBy ? ` · 认领人 ${b.claimedBy.username}` : ''}
+        </div>
+      </div>
+      <div className="row-right">
+        <div className="row-meta-rest">
+          <StatusPill tone={bountyTone(b.status)} dot>
+            {BOUNTY_STATUS_LABEL[b.status]}
+          </StatusPill>
+          {b.deadline ? <span className="mono">{dayjs(b.deadline).format('YYYY-MM-DD')}</span> : null}
+        </div>
+        <div className="row-actions-hover">
+          {canClaim ? (
+            <Popconfirm title="认领后将为你创建项目，确定？" onOpenChange={props.onPin} onConfirm={props.onClaim}>
+              <button type="button" className={styles.textBtn} disabled={props.claimPending}>
+                认领
+              </button>
+            </Popconfirm>
+          ) : null}
+          {canClose ? (
+            <Popconfirm title="关闭后无人可以再认领，确定？" onOpenChange={props.onPin} onConfirm={props.onClose}>
+              <button type="button" className={`${styles.textBtn} ${styles.dangerBtn}`}>
+                关闭
+              </button>
+            </Popconfirm>
+          ) : null}
+          {canOpen ? (
+            <button type="button" className={styles.textBtn} onClick={props.onOpenProject}>
+              查看项目
+            </button>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
 }

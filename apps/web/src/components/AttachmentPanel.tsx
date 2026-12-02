@@ -5,7 +5,7 @@ import {
   UploadOutlined,
 } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, Popconfirm, Space, Spin, Typography, message, theme } from 'antd';
+import { Button, Popconfirm, Space, Spin, Typography, message } from 'antd';
 import dayjs from 'dayjs';
 import { useRef, useState, type ChangeEvent } from 'react';
 import {
@@ -43,7 +43,6 @@ export function AttachmentPanel({
   canDelete,
   title = '附件',
 }: AttachmentPanelProps) {
-  const { token } = theme.useToken();
   const queryClient = useQueryClient();
   const user = useAuth((s) => s.user);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -115,10 +114,10 @@ export function AttachmentPanel({
           marginBottom: 8,
         }}
       >
-        <Typography.Title level={5} style={{ margin: 0 }}>
+        <h3 style={{ margin: 0, fontSize: 13, fontWeight: 560, letterSpacing: '0.04em', color: 'var(--ink-2)' }}>
           {title}
           {items.length > 0 ? `（${items.length}）` : ''}
-        </Typography.Title>
+        </h3>
         {canUpload && (
           <>
             <input
@@ -149,30 +148,12 @@ export function AttachmentPanel({
       ) : items.length === 0 ? (
         <Typography.Text type="secondary">暂无附件</Typography.Text>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <div>
           {items.map((att) => (
-            <div
-              key={att.id}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 8,
-                padding: '8px 10px',
-                border: `1px solid ${token.colorBorderSecondary}`,
-                borderRadius: token.borderRadius,
-              }}
-            >
+            <div key={att.id} className="calm-row" style={{ marginInline: 0 }}>
               <div style={{ minWidth: 0, flex: 1 }}>
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    minWidth: 0,
-                  }}
-                >
-                  <PaperClipOutlined style={{ color: token.colorTextSecondary, flexShrink: 0 }} />
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                  <PaperClipOutlined style={{ color: 'var(--ink-3)', flexShrink: 0 }} />
                   <Typography.Text
                     strong
                     title={att.originalName}
@@ -186,17 +167,15 @@ export function AttachmentPanel({
                   </Typography.Text>
                 </div>
                 <Space size={8} wrap style={{ marginTop: 2 }}>
-                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                  <span className="mono tabular-nums" style={{ color: 'var(--ink-3)', fontSize: 12 }}>
                     {formatFileSize(att.size)}
-                  </Typography.Text>
-                  {att.uploader?.username && (
-                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                      {att.uploader.username}
-                    </Typography.Text>
-                  )}
-                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                  </span>
+                  {att.uploader?.username ? (
+                    <span style={{ color: 'var(--ink-3)', fontSize: 12 }}>{att.uploader.username}</span>
+                  ) : null}
+                  <span className="mono tabular-nums" style={{ color: 'var(--ink-3)', fontSize: 12 }}>
                     {dayjs(att.createdAt).format('YYYY-MM-DD HH:mm')}
-                  </Typography.Text>
+                  </span>
                 </Space>
               </div>
               <Space size={0} style={{ flexShrink: 0 }}>

@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { authApi } from '../api/auth';
 import type { PublicUser } from '../api/client';
+import { useAppearance } from '../store/appearance';
 import { useAuth } from '../store/auth';
 import { LoginPage } from './LoginPage';
 
@@ -18,8 +19,14 @@ vi.mock('../api/auth', () => ({
   },
 }));
 
-vi.mock('../components/DotField', () => ({
-  DotField: () => <div data-testid="dot-field" />,
+vi.mock('../components/LoginStageVideo', () => ({
+  LoginStageVideo: ({ onRevealTitle }: { onRevealTitle: () => void }) => (
+    <div data-testid="login-stage-video-mock">
+      <button type="button" data-testid="trigger-reveal" onClick={onRevealTitle}>
+        reveal
+      </button>
+    </div>
+  ),
 }));
 
 function makeUser(overrides: Partial<PublicUser> = {}): PublicUser {
@@ -87,14 +94,19 @@ describe('LoginPage', () => {
     vi.restoreAllMocks();
   });
 
-  it('hides form while ready=false and renders brand header', () => {
+  it('hides form while ready=false, keeps title hidden until video reveal, and mounts stage video', () => {
     useAuth.setState({ user: null, ready: false });
     renderLoginPage();
 
-    expect(screen.getByRole('heading', { name: '大数据实验室项目管理平台' })).toBeInTheDocument();
-    expect(screen.getByTestId('dot-field')).toBeInTheDocument();
+    const heading = screen.getByRole('heading', { name: '大数据实验室项目管理平台' });
+    expect(heading).toBeInTheDocument();
+    expect(heading).toHaveAttribute('data-revealed', 'false');
+    expect(screen.getByTestId('login-stage-video-mock')).toBeInTheDocument();
     expect(screen.queryByLabelText('用户名')).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: '登录' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('trigger-reveal'));
+    expect(heading).toHaveAttribute('data-revealed', 'true');
   });
 
   it('redirects immediately to / when user is already authenticated', async () => {
@@ -105,19 +117,22 @@ describe('LoginPage', () => {
   });
 
   it('sets document.title and html styles on mount and restores them on unmount', () => {
+    useAppearance.setState({ themeMode: 'light' });
     document.title = 'Initial Title';
     document.documentElement.style.background = 'rgb(10, 10, 10)';
-    document.documentElement.style.colorScheme = 'light';
+    document.documentElement.style.colorScheme = 'dark';
+    document.documentElement.dataset.theme = 'dark';
 
     const { unmount } = renderLoginPage();
     expect(document.title).toBe('大数据实验室项目管理平台');
-    expect(document.documentElement.style.background).toBe('rgb(0, 0, 0)');
-    expect(document.documentElement.style.colorScheme).toBe('dark');
+    expect(document.documentElement.dataset.theme).toBe('light');
+    expect(document.documentElement.style.colorScheme).toBe('light');
 
     unmount();
     expect(document.title).toBe('Initial Title');
     expect(document.documentElement.style.background).toBe('rgb(10, 10, 10)');
-    expect(document.documentElement.style.colorScheme).toBe('light');
+    expect(document.documentElement.style.colorScheme).toBe('dark');
+    expect(document.documentElement.dataset.theme).toBe('dark');
   });
 
   it('auto-focuses username input and toggles password visibility independently', async () => {
@@ -331,5 +346,39 @@ describe('LoginPage', () => {
       '20248888',
       'Abcd1234',
     );
+  });
+
+  it('runs View Transition on manual login instead of prematurely redirecting in useEffect', async () => {
+    const user = setupFastUser();
+    const startVT = vi.fn((cb: () => void) => {
+      expect(document.documentElement.getAttribute('data-login-transition')).toBe('entering');
+      cb();
+      return { finished: Promise.resolve() };
+    });
+    Object.defineProperty(document, 'startViewTransition', {
+      configurable: true,
+      writable: true,
+      value: startVT,
+    });
+    vi.mocked(authApi.login).mockResolvedValueOnce({
+      accessToken: 'tok-vt',
+      refreshToken: 'ref-vt',
+      user: makeUser(),
+    });
+
+    try {
+      renderLoginPage();
+      await user.type(screen.getByLabelText('用户名'), 'alice');
+      await user.type(screen.getByLabelText('密码'), 'Pass1234');
+      await user.click(screen.getByRole('button', { name: '登录' }));
+
+      expect(await screen.findByTestId('home-route')).toBeInTheDocument();
+      expect(startVT).toHaveBeenCalledTimes(1);
+      await waitFor(() => {
+        expect(document.documentElement.hasAttribute('data-login-transition')).toBe(false);
+      });
+    } finally {
+      Reflect.deleteProperty(document, 'startViewTransition');
+    }
   });
 });

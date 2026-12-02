@@ -9,6 +9,8 @@ import { authApi } from '../api/auth';
 import { tokenStore, type PublicUser } from '../api/client';
 import { dashboardApi, type DashboardView } from '../api/dashboard';
 import { notificationsApi } from '../api/notifications';
+import { searchApi, type SearchResult } from '../api/search';
+import { useAppearance } from '../store/appearance';
 import { useAuth } from '../store/auth';
 import { shellTheme } from '../theme';
 import { AppLayout } from './AppLayout';
@@ -42,6 +44,24 @@ function makeDashboard(overrides: Partial<DashboardView> = {}): DashboardView {
     unreadReports: 0,
     ...overrides,
   };
+}
+
+const EMPTY_SEARCH: SearchResult = {
+  users: [],
+  projects: [],
+  tasks: [],
+  announcements: [],
+  approvals: [],
+  reports: [],
+  personalTasks: [],
+  messages: [],
+  documents: [],
+};
+
+function resetTheme() {
+  useAppearance.setState({ themeMode: 'light' });
+  document.documentElement.dataset.theme = 'light';
+  document.documentElement.style.colorScheme = 'light';
 }
 
 function OutletProbe() {
@@ -83,11 +103,14 @@ describe('AppLayout', () => {
     prevTitle = document.title;
     origPlatformDesc = Object.getOwnPropertyDescriptor(Navigator.prototype, 'platform');
     localStorage.clear();
+    resetTheme();
+    Element.prototype.scrollIntoView = () => {};
     useAuth.setState({ user: makeUser(), ready: true });
     vi.clearAllMocks();
     vi.spyOn(dashboardApi, 'get').mockResolvedValue(makeDashboard());
     vi.spyOn(notificationsApi, 'unreadCount').mockResolvedValue(0);
     vi.spyOn(notificationsApi, 'list').mockResolvedValue([]);
+    vi.spyOn(searchApi, 'query').mockResolvedValue(EMPTY_SEARCH);
   });
 
   afterEach(() => {
@@ -96,6 +119,7 @@ describe('AppLayout', () => {
       Object.defineProperty(Navigator.prototype, 'platform', origPlatformDesc);
     }
     localStorage.clear();
+    resetTheme();
     useAuth.setState({ user: null, ready: false });
     vi.restoreAllMocks();
     vi.clearAllMocks();
@@ -254,7 +278,7 @@ describe('AppLayout', () => {
     expect(screen.getByText('⌘K')).toBeInTheDocument();
   });
 
-  it('shows Ctrl K hint on non-Mac platform, focuses search on Cmd/Ctrl+K, cleans up listener, and submits non-empty query', async () => {
+  it('shows Ctrl K hint on non-Mac platform, opens the command palette on Cmd/Ctrl+K, cleans up listener, and submits non-empty query', async () => {
     const user = setupFastUser();
     Object.defineProperty(Navigator.prototype, 'platform', {
       configurable: true,
@@ -263,29 +287,28 @@ describe('AppLayout', () => {
 
     const { unmount } = renderLayout('/');
     expect(screen.getByText('Ctrl K')).toBeInTheDocument();
-
-    const searchInput = screen.getByPlaceholderText('搜索');
-    expect(searchInput).not.toHaveFocus();
+    expect(screen.queryByRole('dialog', { name: '命令面板' })).not.toBeInTheDocument();
 
     const ctrlEvent = new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, cancelable: true });
     window.dispatchEvent(ctrlEvent);
     expect(ctrlEvent.defaultPrevented).toBe(true);
-    expect(searchInput).toHaveFocus();
 
-    searchInput.blur();
-    const metaEvent = new KeyboardEvent('keydown', { key: 'K', metaKey: true, cancelable: true });
-    window.dispatchEvent(metaEvent);
-    expect(metaEvent.defaultPrevented).toBe(true);
-    expect(searchInput).toHaveFocus();
+    const searchInput = await screen.findByPlaceholderText('搜索页面、项目、任务、人员或切换外观…');
+    await waitFor(() => expect(searchInput).toHaveFocus());
 
-    // Whitespace-only query does not navigate
+    // Whitespace-only query does not jump to /search
     await user.type(searchInput, '   {Enter}');
     expect(screen.getByTestId('outlet-probe')).toHaveTextContent(/^\/$/);
 
-    // Trimmed non-empty query navigates to /search?q=...
-    await user.clear(searchInput);
-    await user.type(searchInput, '  alpha beta  ');
-    fireEvent.keyDown(searchInput, { key: 'Enter', code: 'Enter', charCode: 13 });
+    const metaEvent = new KeyboardEvent('keydown', { key: 'K', metaKey: true, cancelable: true });
+    window.dispatchEvent(metaEvent);
+    expect(metaEvent.defaultPrevented).toBe(true);
+    const reopened = await screen.findByPlaceholderText('搜索页面、项目、任务、人员或切换外观…');
+    await waitFor(() => expect(reopened).toHaveFocus());
+
+    // Trimmed non-empty query navigates to /search?q=... from the palette
+    await user.type(reopened, '  alpha beta  ');
+    fireEvent.keyDown(reopened, { key: 'Enter', code: 'Enter', charCode: 13 });
     expect(screen.getByTestId('outlet-probe')).toHaveTextContent(/^\/search\?q=alpha%20beta$/);
 
     // Listener removed on unmount
@@ -380,5 +403,18 @@ describe('AppLayout', () => {
     });
     expect(logoutSpy).toHaveBeenCalledWith('ref-tok');
     expect(useAuth.getState().user).toBeNull();
+  });
+
+  it('toggles light and dark theme from the rail footer', async () => {
+    const user = setupFastUser();
+    renderLayout('/');
+
+    await user.click(screen.getByRole('button', { name: '切换暗色模式' }));
+    expect(document.documentElement.dataset.theme).toBe('dark');
+    expect(useAppearance.getState().themeMode).toBe('dark');
+
+    await user.click(screen.getByRole('button', { name: '切换浅色模式' }));
+    expect(document.documentElement.dataset.theme).toBe('light');
+    expect(useAppearance.getState().themeMode).toBe('light');
   });
 });

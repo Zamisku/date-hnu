@@ -1,11 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
-import { Alert, Button, Card, Empty, Progress, Space, Tag, Tooltip, Typography } from 'antd';
+import { Alert, Button, Empty, Tooltip } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useMemo } from 'react';
 import { errorMessage } from '../api/client';
 import { ganttApi, type GanttMilestone, type GanttTask } from '../api/gantt';
 import { PROJECT_STATUS_LABEL, type ProjectStatus } from '../api/projects';
 import { TASK_STATUS_LABEL, type TaskStatus } from '../api/tasks';
+import { StatusPill, type StatusPillTone } from './StatusPill';
+import styles from './GanttChart.module.css';
 
 export interface GanttChartProps {
   projectId: string;
@@ -30,37 +32,35 @@ interface OrderedTaskRow {
   depth: number;
 }
 
-const BORDER_COLOR = '#30363d';
-const PANEL_BG = '#0b0e14';
-const HEADER_BG = 'rgba(255,255,255,0.03)';
-const MILESTONE_BG = 'rgba(163,113,247,0.08)';
-const OVERDUE_ROW_BG = 'rgba(248,81,73,0.08)';
-const OVERDUE_COLOR = '#f85149';
-const MILESTONE_COLOR = '#a371f7';
-
 const TASK_BAR_COLOR: Record<TaskStatus, string> = {
-  todo: '#8b949e',
-  doing: '#58a6ff',
-  review: '#d29922',
-  done: '#2ea043',
-  closed: '#6e7681',
-};
-
-const TASK_TAG_COLOR: Record<TaskStatus, string | undefined> = {
-  todo: undefined,
-  doing: 'processing',
-  review: 'warning',
-  done: 'success',
-  closed: 'default',
+  todo: 'var(--ink-3)',
+  doing: 'var(--sig-info)',
+  review: 'var(--sig-warn)',
+  done: 'var(--sig-ok)',
+  closed: 'var(--ink-3)',
 };
 
 const PROJECT_BAR_COLOR: Record<ProjectStatus, string> = {
-  planning: '#58a6ff',
-  active: '#388bfd',
-  paused: '#d29922',
-  done: '#2ea043',
-  archived: '#6e7681',
+  planning: 'var(--sig-info)',
+  active: 'var(--sig-info)',
+  paused: 'var(--sig-warn)',
+  done: 'var(--sig-ok)',
+  archived: 'var(--ink-3)',
 };
+
+function taskTone(status: TaskStatus): StatusPillTone {
+  if (status === 'doing') return 'info';
+  if (status === 'review') return 'warn';
+  if (status === 'done') return 'ok';
+  return 'neutral';
+}
+
+function projectTone(status: ProjectStatus): StatusPillTone {
+  if (status === 'active' || status === 'done') return 'ok';
+  if (status === 'paused') return 'warn';
+  if (status === 'planning') return 'info';
+  return 'neutral';
+}
 
 function parseDate(iso?: string | null): Dayjs | null {
   if (!iso) return null;
@@ -199,7 +199,6 @@ function buildTaskGroups(milestones: GanttMilestone[], tasks: GanttTask[]) {
   const unassignedRoots = topLevel.filter((t) => !t.milestoneId || !milestoneIds.has(t.milestoneId));
   const unassignedRows = expand(unassignedRoots);
 
-  // Safeguard against cycles where tasks would never appear in topLevel
   const remaining = tasks.filter((t) => !visited.has(t.id));
   if (remaining.length > 0) {
     unassignedRows.push(...expand(remaining));
@@ -226,60 +225,31 @@ function TimelineTrack({
   testId?: string;
 }) {
   return (
-    <div
-      style={{
-        position: 'relative',
-        height: 36,
-        display: 'flex',
-        alignItems: 'center',
-        paddingInline: 8,
-      }}
-    >
-      {todayPct !== null && (
-        <div
-          aria-hidden="true"
-          style={{
-            position: 'absolute',
-            left: `${todayPct}%`,
-            top: 0,
-            bottom: 0,
-            width: 1,
-            background: 'rgba(248,81,73,0.45)',
-            pointerEvents: 'none',
-          }}
-        />
-      )}
+    <div className={styles.track}>
+      {todayPct !== null && <div aria-hidden="true" className={styles.today} style={{ left: `${todayPct}%` }} />}
       {bar ? (
         <Tooltip title={tooltip}>
           <div
             data-testid={testId}
+            className={bar.singleDate ? `${styles.bar} ${styles.barSingle}` : styles.bar}
             style={{
-              position: 'absolute',
               left: `${bar.leftPct}%`,
               width: `${bar.widthPct}%`,
               height,
-              borderRadius: 4,
-              background: progress !== undefined ? 'rgba(255,255,255,0.12)' : color,
-              border: `1px ${bar.singleDate ? 'dashed' : 'solid'} ${color}`,
-              overflow: 'hidden',
-              boxSizing: 'border-box',
+              borderColor: color,
+              background: progress !== undefined ? 'var(--bg-tinted)' : color,
             }}
           >
             {progress !== undefined && (
               <div
-                style={{
-                  width: `${Math.max(0, Math.min(100, progress))}%`,
-                  height: '100%',
-                  background: color,
-                }}
+                className={styles.barFill}
+                style={{ width: `${Math.max(0, Math.min(100, progress))}%`, background: color }}
               />
             )}
           </div>
         </Tooltip>
       ) : (
-        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-          未设日期
-        </Typography.Text>
+        <span className={styles.unset}>未设日期</span>
       )}
     </div>
   );
@@ -318,7 +288,7 @@ export function GanttChart({ projectId }: GanttChartProps) {
   }, [gantt.data]);
 
   if (gantt.isLoading) {
-    return <Card loading />;
+    return <div className={styles.loading}>加载中</div>;
   }
 
   if (gantt.isError) {
@@ -345,16 +315,10 @@ export function GanttChart({ projectId }: GanttChartProps) {
   const { timeline, sortedMilestones, tasksByMilestone, unassignedRows } = computed;
   const projectBar = computeBar(project.startDate, project.endDate, timeline);
   const projectDateLabel = formatDateRange(project.startDate, project.endDate);
-  const rowGridStyle = {
-    display: 'grid',
-    gridTemplateColumns: 'minmax(260px, 340px) minmax(420px, 1fr)',
-    alignItems: 'center',
-    borderBottom: `1px solid ${BORDER_COLOR}`,
-  } as const;
 
   const renderTaskRow = ({ task, depth }: OrderedTaskRow) => {
     const overdue = isOverdue(task);
-    const barColor = overdue ? OVERDUE_COLOR : TASK_BAR_COLOR[task.status];
+    const barColor = overdue ? 'var(--sig-danger)' : TASK_BAR_COLOR[task.status];
     const bar = computeBar(task.startDate, task.dueDate, timeline);
     const dateLabel = formatDateRange(task.startDate, task.dueDate);
     const assigneeLabel = task.assignee?.username ?? '未指派';
@@ -364,45 +328,22 @@ export function GanttChart({ projectId }: GanttChartProps) {
       <div
         key={task.id}
         data-testid={`gantt-task-${task.id}`}
-        style={{
-          ...rowGridStyle,
-          background: overdue ? OVERDUE_ROW_BG : undefined,
-        }}
+        className={overdue ? `${styles.row} ${styles.rowDanger}` : styles.row}
       >
-        <div
-          style={{
-            padding: '8px 12px',
-            paddingLeft: 12 + Math.min(depth, 3) * 20,
-            borderRight: `1px solid ${BORDER_COLOR}`,
-          }}
-        >
-          <Space size={6} wrap>
+        <div className={styles.rail} style={{ paddingLeft: 12 + Math.min(depth, 3) * 20 }}>
+          <div className={styles.railLine}>
             {depth > 0 && (
-              <Typography.Text type="secondary" aria-hidden="true">
+              <span className={styles.muted} aria-hidden="true">
                 └
-              </Typography.Text>
+              </span>
             )}
-            <Typography.Text style={{ color: overdue ? OVERDUE_COLOR : undefined }}>
-              {task.title}
-            </Typography.Text>
-            <Tag color={TASK_TAG_COLOR[task.status]} style={{ marginInlineEnd: 0 }}>
-              {TASK_STATUS_LABEL[task.status]}
-            </Tag>
-            {overdue && (
-              <Tag color="error" style={{ marginInlineEnd: 0 }}>
-                逾期
-              </Tag>
-            )}
-          </Space>
-          <div style={{ marginTop: 2 }}>
-            <Space size={8} wrap>
-              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                {assigneeLabel}
-              </Typography.Text>
-              <Typography.Text type={overdue ? 'danger' : 'secondary'} style={{ fontSize: 12 }}>
-                {dateLabel}
-              </Typography.Text>
-            </Space>
+            <span className={overdue ? styles.dangerText : undefined}>{task.title}</span>
+            <StatusPill tone={taskTone(task.status)}>{TASK_STATUS_LABEL[task.status]}</StatusPill>
+            {overdue && <StatusPill tone="danger">逾期</StatusPill>}
+          </div>
+          <div className={styles.railSub}>
+            <span className={styles.muted}>{assigneeLabel}</span>
+            <span className={`mono tabular-nums ${overdue ? styles.dangerText : styles.muted}`}>{dateLabel}</span>
           </div>
         </div>
         <TimelineTrack
@@ -418,89 +359,75 @@ export function GanttChart({ projectId }: GanttChartProps) {
   };
 
   return (
-    <Card size="small" style={{ background: PANEL_BG, borderColor: BORDER_COLOR }}>
-      <Space
-        style={{ width: '100%', justifyContent: 'space-between', marginBottom: 12 }}
-        wrap
-        size={[12, 8]}
-      >
-        <Space wrap size={8}>
-          <Typography.Text strong>{project.name}</Typography.Text>
-          <Tag>{PROJECT_STATUS_LABEL[project.status]}</Tag>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            {projectDateLabel}
-          </Typography.Text>
-          <div style={{ width: 140 }}>
-            <Progress percent={project.progress} size="small" />
+    <div className={styles.chart}>
+      <div className={styles.summary}>
+        <div className={styles.summaryMain}>
+          <span className={styles.projectName}>{project.name}</span>
+          <StatusPill tone={projectTone(project.status)}>{PROJECT_STATUS_LABEL[project.status]}</StatusPill>
+          <span className={`mono tabular-nums ${styles.muted}`}>{projectDateLabel}</span>
+          <div className={styles.meter} aria-hidden="true">
+            <div
+              className={styles.barFill}
+              style={{
+                width: `${Math.max(0, Math.min(100, project.progress))}%`,
+                background: 'var(--ink-1)',
+              }}
+            />
           </div>
-        </Space>
-        <Space size={8} wrap>
-          <LegendDot color={MILESTONE_COLOR} label="里程碑" />
-          <LegendDot color={TASK_BAR_COLOR.doing} label="进行中" />
-          <LegendDot color={TASK_BAR_COLOR.done} label="已完成" />
-          <LegendDot color={OVERDUE_COLOR} label="逾期" />
-        </Space>
-      </Space>
+        </div>
+        <div className={styles.legend}>
+          <LegendDot className={styles.swatchMilestone} label="里程碑" />
+          <LegendDot className={styles.swatchDoing} label="进行中" />
+          <LegendDot className={styles.swatchDone} label="已完成" />
+          <LegendDot className={styles.swatchOverdue} label="逾期" />
+        </div>
+      </div>
 
       {!timeline && (
-        <Alert
-          type="info"
-          showIcon
-          style={{ marginBottom: 12 }}
-          title="当前项目、里程碑与任务尚未设置起止日期"
-          description="请为项目、里程碑或任务设置开始日期或截止日期后查看时间轴进度条。"
-        />
+        <div className={styles.note}>
+          <Alert
+            type="info"
+            showIcon
+            title="当前项目、里程碑与任务尚未设置起止日期"
+            description="请为项目、里程碑或任务设置开始日期或截止日期后查看时间轴进度条。"
+          />
+        </div>
       )}
 
-      <div style={{ overflowX: 'auto', border: `1px solid ${BORDER_COLOR}`, borderRadius: 6 }}>
-        <div style={{ minWidth: 680 }}>
-          {/* Header Row */}
-          <div style={{ ...rowGridStyle, background: HEADER_BG }}>
-            <div style={{ padding: '8px 12px', borderRight: `1px solid ${BORDER_COLOR}` }}>
-              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                项目 / 里程碑 / 任务
-              </Typography.Text>
+      <div className={styles.scroll}>
+        <div className={styles.canvas}>
+          <div className={`${styles.row} ${styles.rowHead}`}>
+            <div className={styles.rail}>
+              <span className={styles.muted}>项目 / 里程碑 / 任务</span>
             </div>
-            <div style={{ position: 'relative', height: 32, paddingInline: 8 }}>
+            <div className={styles.track}>
               {timeline ? (
                 timeline.ticks.map((tick) => (
-                  <Typography.Text
+                  <span
                     key={tick.label}
-                    type="secondary"
+                    className={`mono tabular-nums ${styles.tick}`}
                     style={{
-                      position: 'absolute',
                       left: `${tick.leftPct}%`,
-                      top: 6,
-                      fontSize: 11,
-                      whiteSpace: 'nowrap',
                       transform: tick.leftPct > 85 ? 'translateX(-100%)' : undefined,
                     }}
                   >
                     {tick.label}
-                  </Typography.Text>
+                  </span>
                 ))
               ) : (
-                <Typography.Text type="secondary" style={{ lineHeight: '32px', fontSize: 12 }}>
-                  时间轴（未设日期）
-                </Typography.Text>
+                <span className={styles.unset}>时间轴（未设日期）</span>
               )}
             </div>
           </div>
 
-          {/* Project Summary Row */}
-          <div
-            data-testid="gantt-project-row"
-            style={{ ...rowGridStyle, background: 'rgba(56,139,253,0.06)' }}
-          >
-            <div style={{ padding: '10px 12px', borderRight: `1px solid ${BORDER_COLOR}` }}>
-              <Space size={6} wrap>
-                <Typography.Text strong>项目总览：{project.name}</Typography.Text>
-                <Tag style={{ marginInlineEnd: 0 }}>{project.progress}%</Tag>
-              </Space>
-              <div style={{ marginTop: 2 }}>
-                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                  {projectDateLabel}
-                </Typography.Text>
+          <div data-testid="gantt-project-row" className={`${styles.row} ${styles.rowInfo}`}>
+            <div className={styles.rail}>
+              <div className={styles.railLine}>
+                <span className={styles.railTitle}>项目总览：{project.name}</span>
+                <span className="mono tabular-nums">{project.progress}%</span>
+              </div>
+              <div className={styles.railSub}>
+                <span className={`mono tabular-nums ${styles.muted}`}>{projectDateLabel}</span>
               </div>
             </div>
             <TimelineTrack
@@ -528,37 +455,24 @@ export function GanttChart({ projectId }: GanttChartProps) {
                   <div key={ms.id}>
                     <div
                       data-testid={`gantt-milestone-${ms.id}`}
-                      style={{
-                        ...rowGridStyle,
-                        background: msOverdue ? OVERDUE_ROW_BG : MILESTONE_BG,
-                      }}
+                      className={msOverdue ? `${styles.row} ${styles.rowDanger}` : `${styles.row} ${styles.rowMilestone}`}
                     >
-                      <div style={{ padding: '8px 12px', borderRight: `1px solid ${BORDER_COLOR}` }}>
-                        <Space size={6} wrap>
-                          <Typography.Text strong style={{ color: msOverdue ? OVERDUE_COLOR : undefined }}>
-                            {ms.name}
-                          </Typography.Text>
-                          <Tag style={{ marginInlineEnd: 0 }}>{ms.progress}%</Tag>
-                          {msOverdue && (
-                            <Tag color="error" style={{ marginInlineEnd: 0 }}>
-                              逾期
-                            </Tag>
-                          )}
-                        </Space>
-                        <div style={{ marginTop: 2 }}>
-                          <Space size={8} wrap>
-                            <Typography.Text type={msOverdue ? 'danger' : 'secondary'} style={{ fontSize: 12 }}>
-                              {msDateLabel}
-                            </Typography.Text>
-                            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                              {ms.taskCount} 个任务
-                            </Typography.Text>
-                          </Space>
+                      <div className={styles.rail}>
+                        <div className={styles.railLine}>
+                          <span className={msOverdue ? styles.dangerText : styles.railTitle}>{ms.name}</span>
+                          <span className="mono tabular-nums">{ms.progress}%</span>
+                          {msOverdue && <StatusPill tone="danger">逾期</StatusPill>}
+                        </div>
+                        <div className={styles.railSub}>
+                          <span className={`mono tabular-nums ${msOverdue ? styles.dangerText : styles.muted}`}>
+                            {msDateLabel}
+                          </span>
+                          <span className={styles.muted}>{ms.taskCount} 个任务</span>
                         </div>
                       </div>
                       <TimelineTrack
                         bar={msBar}
-                        color={msOverdue ? OVERDUE_COLOR : MILESTONE_COLOR}
+                        color={msOverdue ? 'var(--sig-danger)' : 'var(--sig-milestone)'}
                         progress={ms.progress}
                         tooltip={`里程碑：${ms.name} · 进度 ${ms.progress}% · ${msDateLabel}`}
                         todayPct={timeline?.todayPct ?? null}
@@ -573,17 +487,7 @@ export function GanttChart({ projectId }: GanttChartProps) {
 
               {unassignedRows.length > 0 && (
                 <div>
-                  <div
-                    style={{
-                      padding: '6px 12px',
-                      background: HEADER_BG,
-                      borderBottom: `1px solid ${BORDER_COLOR}`,
-                    }}
-                  >
-                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                      未归入里程碑的任务
-                    </Typography.Text>
-                  </div>
+                  <div className={styles.sectionLabel}>未归入里程碑的任务</div>
                   {unassignedRows.map(renderTaskRow)}
                 </div>
               )}
@@ -591,26 +495,15 @@ export function GanttChart({ projectId }: GanttChartProps) {
           )}
         </div>
       </div>
-    </Card>
+    </div>
   );
 }
 
-function LegendDot({ color, label }: { color: string; label: string }) {
+function LegendDot({ className, label }: { className: string; label: string }) {
   return (
-    <Space size={4}>
-      <span
-        aria-hidden="true"
-        style={{
-          display: 'inline-block',
-          width: 10,
-          height: 10,
-          borderRadius: 2,
-          background: color,
-        }}
-      />
-      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-        {label}
-      </Typography.Text>
-    </Space>
+    <span className={styles.legendItem}>
+      <span aria-hidden="true" className={`${styles.swatch} ${className}`} />
+      {label}
+    </span>
   );
 }
