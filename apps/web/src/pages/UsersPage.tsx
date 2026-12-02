@@ -8,6 +8,7 @@ import { rolesApi, usersApi, type CreateUserInput, type UserView } from '../api/
 import { PageShell } from '../components/PageShell';
 import { StatusPill } from '../components/StatusPill';
 import { useAuth } from '../store/auth';
+import { USERNAME_MSG, USERNAME_RULE } from '../lib/username';
 
 const STATUS_LABEL = { active: '正常', disabled: '已停用' } as const;
 
@@ -190,7 +191,7 @@ export function UsersPage() {
           <Form.Item
             name="username"
             label="用户名"
-            rules={[{ required: true, pattern: /^[a-zA-Z0-9_]{3,32}$/, message: '3-32 位字母、数字或下划线' }]}
+            rules={[{ required: true, pattern: USERNAME_RULE, message: USERNAME_MSG }]}
           >
             <Input />
           </Form.Item>

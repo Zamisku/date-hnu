@@ -168,6 +168,70 @@ describe('AccountDialogs', () => {
       expect(onClose).toHaveBeenCalledTimes(1);
     });
 
+    it('shows the current username and renames via 改名, refreshing tokens and client user', async () => {
+      const user = setupFastUser();
+      const renamed = makeUser({ username: '林毅晨' });
+      tokenStore.set('acc-1', 'ref-1');
+      const spy = vi.spyOn(authApi, 'changeUsername').mockResolvedValueOnce({
+        accessToken: 'acc-2',
+        refreshToken: 'ref-2',
+        user: renamed,
+      });
+
+      renderWithTheme(<ProfileDialog open onClose={vi.fn()} />);
+
+      const current = screen.getByText('用户名').closest('.ant-form-item')?.querySelector('input');
+      expect(current).toBeDisabled();
+      expect(current).toHaveValue('alice');
+
+      await user.type(screen.getByLabelText('改名'), '林毅晨');
+      await user.click(screen.getByRole('button', { name: /改\s*名/ }));
+
+      await waitFor(() => {
+        expect(spy).toHaveBeenCalledWith('林毅晨');
+      });
+      expect(tokenStore.access).toBe('acc-2');
+      expect(tokenStore.refresh).toBe('ref-2');
+      expect(useAuth.getState().user?.username).toBe('林毅晨');
+      expect(message.success).toHaveBeenCalledWith('用户名已更新');
+    });
+
+    it('rejects invalid or unchanged usernames before calling changeUsername', async () => {
+      const user = setupFastUser();
+      const spy = vi.spyOn(authApi, 'changeUsername');
+
+      renderWithTheme(<ProfileDialog open onClose={vi.fn()} />);
+
+      await user.type(screen.getByLabelText('改名'), 'ab');
+      await user.click(screen.getByRole('button', { name: /改\s*名/ }));
+      expect(
+        await screen.findByText('用户名需为 3-32 个字符，可为字母、数字、下划线或中文'),
+      ).toBeInTheDocument();
+      expect(spy).not.toHaveBeenCalled();
+
+      await user.clear(screen.getByLabelText('改名'));
+      await user.type(screen.getByLabelText('改名'), 'alice');
+      await user.click(screen.getByRole('button', { name: /改\s*名/ }));
+      await waitFor(() => {
+        expect(message.error).toHaveBeenCalledWith('新用户名不能与当前用户名相同');
+      });
+      expect(spy).not.toHaveBeenCalled();
+    });
+
+    it('shows an error toast when rename conflicts', async () => {
+      const user = setupFastUser();
+      vi.spyOn(authApi, 'changeUsername').mockRejectedValueOnce(makeAxiosError('已存在相同的用户名'));
+
+      renderWithTheme(<ProfileDialog open onClose={vi.fn()} />);
+      await user.type(screen.getByLabelText('改名'), 'bob_dev');
+      await user.click(screen.getByRole('button', { name: /改\s*名/ }));
+
+      await waitFor(() => {
+        expect(message.error).toHaveBeenCalledWith('已存在相同的用户名');
+      });
+      expect(useAuth.getState().user?.username).toBe('alice');
+    });
+
     it('loads and updates email notification preferences and hides admin SMTP section without user.manage', async () => {
       const user = setupFastUser();
       const defaultPrefs: EmailPreferences = {
@@ -347,7 +411,7 @@ describe('AccountDialogs', () => {
       await waitFor(() => {
         expect(changeSpy).toHaveBeenCalledWith('OldPass123', 'Abcd1234');
       });
-      expect(loginSpy).toHaveBeenCalledWith('alice', 'Abcd1234');
+      expect(loginSpy).toHaveBeenCalledWith('20240001', 'Abcd1234');
       expect(tokenStore.access).toBe('new-acc');
       expect(message.success).toHaveBeenCalledWith('密码已更新');
       expect(onClose).toHaveBeenCalledTimes(1);

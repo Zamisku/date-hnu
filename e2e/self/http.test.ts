@@ -49,9 +49,9 @@ describe('self: ApiClient & ApiError against ephemeral HTTP server', () => {
 
       if (method === 'POST' && url.pathname === '/api/auth/login') {
         const raw = (await readBody(req)).toString('utf8');
-        const body = JSON.parse(raw) as { username: string; password: string };
-        if (body.username !== 'alice' || body.password !== 'Pass1234') {
-          sendJson(res, 401, { statusCode: 401, message: '用户名或密码错误' });
+        const body = JSON.parse(raw) as { studentNo: string; password: string };
+        if (body.studentNo !== 'alice' || body.password !== 'Pass1234') {
+          sendJson(res, 401, { statusCode: 401, message: '学号或密码错误' });
           return;
         }
         activeAccessToken = 'access-v1';
@@ -375,7 +375,7 @@ describe('self: ApiClient & ApiError against ephemeral HTTP server', () => {
     await expectApiError(
       client.login('alice', 'WrongPassword'),
       401,
-      '用户名或密码错误',
+      '学号或密码错误',
     );
     expect(refreshCallCount).toBe(beforeCount);
 

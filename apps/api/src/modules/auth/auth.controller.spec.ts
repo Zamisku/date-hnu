@@ -13,7 +13,13 @@ import { AuthGuard } from '@nestjs/passport';
 import { Test } from '@nestjs/testing';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
-import { ChangePasswordDto, LoginDto, RefreshDto, RegisterDto } from './dto';
+import {
+  ChangePasswordDto,
+  ChangeUsernameDto,
+  LoginDto,
+  RefreshDto,
+  RegisterDto,
+} from './dto';
 
 function getMethod(proto: object, name: string): object {
   return Object.getOwnPropertyDescriptor(proto, name)?.value as object;
@@ -38,6 +44,7 @@ describe('AuthController', () => {
     [string, string, string, string]
   >;
   let changePasswordMock: jest.Mock<Promise<unknown>, [string, string, string]>;
+  let changeUsernameMock: jest.Mock<Promise<unknown>, [string, string]>;
   let refreshMock: jest.Mock<Promise<unknown>, [string]>;
   let logoutMock: jest.Mock<Promise<void>, [string]>;
   let meMock: jest.Mock<Promise<unknown>, [string]>;
@@ -49,6 +56,7 @@ describe('AuthController', () => {
       [string, string, string, string]
     >();
     changePasswordMock = jest.fn<Promise<unknown>, [string, string, string]>();
+    changeUsernameMock = jest.fn<Promise<unknown>, [string, string]>();
     refreshMock = jest.fn<Promise<unknown>, [string]>();
     logoutMock = jest.fn<Promise<void>, [string]>();
     meMock = jest.fn<Promise<unknown>, [string]>();
@@ -62,6 +70,7 @@ describe('AuthController', () => {
             login: loginMock,
             register: registerMock,
             changePassword: changePasswordMock,
+            changeUsername: changeUsernameMock,
             refresh: refreshMock,
             logout: logoutMock,
             me: meMock,
@@ -117,6 +126,12 @@ describe('AuthController', () => {
       expect(
         Reflect.getMetadata(
           GUARDS_METADATA,
+          getMethod(AuthController.prototype, 'changeUsername'),
+        ),
+      ).toEqual([JwtGuard]);
+      expect(
+        Reflect.getMetadata(
+          GUARDS_METADATA,
           getMethod(AuthController.prototype, 'me'),
         ),
       ).toEqual([JwtGuard]);
@@ -125,6 +140,7 @@ describe('AuthController', () => {
         'login',
         'register',
         'changePassword',
+        'changeUsername',
         'refresh',
         'logout',
       ]) {
@@ -146,6 +162,7 @@ describe('AuthController', () => {
         login: 'login',
         register: 'register',
         changePassword: 'change-password',
+        changeUsername: 'change-username',
         refresh: 'refresh',
         logout: 'logout',
         me: 'me',
@@ -162,12 +179,12 @@ describe('AuthController', () => {
   });
 
   describe('delegation', () => {
-    it('delegates login, register, changePassword, refresh, logout, and me', async () => {
+    it('delegates login, register, changePassword, changeUsername, refresh, logout, and me', async () => {
       loginMock.mockResolvedValue({ accessToken: 'a1' });
       await expect(
-        controller.login({ username: 'alice', password: 'Passw0rd' }),
+        controller.login({ studentNo: '20240001', password: 'Passw0rd' }),
       ).resolves.toEqual({ accessToken: 'a1' });
-      expect(loginMock).toHaveBeenCalledWith('alice', 'Passw0rd');
+      expect(loginMock).toHaveBeenCalledWith('20240001', 'Passw0rd');
 
       registerMock.mockResolvedValue({ accessToken: 'a2' });
       await expect(
@@ -198,6 +215,15 @@ describe('AuthController', () => {
         'NewPass2',
       );
 
+      changeUsernameMock.mockResolvedValue({ accessToken: 'a4' });
+      await expect(
+        controller.changeUsername(
+          { id: 'u-1', username: 'alice' },
+          { username: '林毅晨' },
+        ),
+      ).resolves.toEqual({ accessToken: 'a4' });
+      expect(changeUsernameMock).toHaveBeenCalledWith('u-1', '林毅晨');
+
       refreshMock.mockResolvedValue({ accessToken: 'a3' });
       await expect(
         controller.refresh({ refreshToken: 'rt-1' }),
@@ -227,25 +253,23 @@ describe('AuthController', () => {
 
     it('validates LoginDto', async () => {
       const dto = await validateBody(pipe, LoginDto, {
-        username: 'admin',
+        studentNo: 'admin',
         password: 'x',
       });
       expect(dto).toBeInstanceOf(LoginDto);
 
-      // LoginDto lacks @MinLength(1) on username, so empty username passes DTO validation
-      expect(
-        await validateBody(pipe, LoginDto, { username: '', password: 'x' }),
-      ).toBeInstanceOf(LoginDto);
-
       await expect(
-        validateBody(pipe, LoginDto, { username: 'admin', password: '' }),
+        validateBody(pipe, LoginDto, { studentNo: '', password: 'x' }),
       ).rejects.toThrow(BadRequestException);
       await expect(
-        validateBody(pipe, LoginDto, { username: 123, password: 'x' }),
+        validateBody(pipe, LoginDto, { studentNo: 'admin', password: '' }),
+      ).rejects.toThrow(BadRequestException);
+      await expect(
+        validateBody(pipe, LoginDto, { studentNo: 123, password: 'x' }),
       ).rejects.toThrow(BadRequestException);
       await expect(
         validateBody(pipe, LoginDto, {
-          username: 'admin',
+          studentNo: 'admin',
           password: 'x',
           extra: 'bad',
         }),
@@ -287,6 +311,19 @@ describe('AuthController', () => {
       await expect(
         validateBody(pipe, RegisterDto, { ...valid, password: 'Pass1' }),
       ).rejects.toThrow(BadRequestException);
+
+      expect(
+        await validateBody(pipe, RegisterDto, { ...valid, username: '林毅晨' }),
+      ).toBeInstanceOf(RegisterDto);
+      await expect(
+        validateBody(pipe, RegisterDto, { ...valid, username: '林林' }),
+      ).rejects.toThrow(BadRequestException);
+      await expect(
+        validateBody(pipe, RegisterDto, {
+          ...valid,
+          username: '林'.repeat(33),
+        }),
+      ).rejects.toThrow(BadRequestException);
     });
 
     it('validates ChangePasswordDto and RefreshDto', async () => {
@@ -315,6 +352,21 @@ describe('AuthController', () => {
       ).toBeInstanceOf(RefreshDto);
       await expect(
         validateBody(pipe, RefreshDto, { refreshToken: 42 }),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('validates ChangeUsernameDto, accepting Chinese names', async () => {
+      expect(
+        await validateBody(pipe, ChangeUsernameDto, { username: '林毅晨' }),
+      ).toBeInstanceOf(ChangeUsernameDto);
+      expect(
+        await validateBody(pipe, ChangeUsernameDto, { username: 'user_01' }),
+      ).toBeInstanceOf(ChangeUsernameDto);
+      await expect(
+        validateBody(pipe, ChangeUsernameDto, { username: 'ab' }),
+      ).rejects.toThrow(BadRequestException);
+      await expect(
+        validateBody(pipe, ChangeUsernameDto, { username: 'bad-name' }),
       ).rejects.toThrow(BadRequestException);
     });
   });

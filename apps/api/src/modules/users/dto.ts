@@ -14,8 +14,11 @@ import {
   MinLength,
 } from 'class-validator';
 
-export const USERNAME_RULE = /^[a-zA-Z0-9_]{3,32}$/;
-export const USERNAME_MSG = '用户名需为 3-32 位字母、数字或下划线';
+/** 3–32 Unicode characters: Latin letters, digits, underscore, or CJK (Han). */
+export const USERNAME_RULE = /^[\p{Script=Han}A-Za-z0-9_]{3,32}$/u;
+export const USERNAME_MSG =
+  '用户名需为 3-32 个字符，可为字母、数字、下划线或中文';
+export const USERNAME_MENTION = /@([\p{Script=Han}A-Za-z0-9_]{3,32})/gu;
 export const PASSWORD_RULE = /^(?=.*[A-Za-z])(?=.*\d).{8,}$/;
 export const PASSWORD_MSG = '密码至少 8 位，且同时包含字母和数字';
 

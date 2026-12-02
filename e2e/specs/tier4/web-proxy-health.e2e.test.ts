@@ -86,7 +86,7 @@ describe('[Tier 4][Scenario 7] Frontend Dev/Proxy & Health Check', () => {
     await expectApiError(webApi.get('/auth/me'), 401);
 
     const auth = await webApi.login(
-      users.labMember.user.username,
+      users.labMember.user.studentNo ?? users.labMember.user.username,
       users.labMember.password,
     );
     expect(auth.user.id).toBe(users.labMember.user.id);
@@ -107,13 +107,13 @@ describe('[Tier 4][Scenario 7] Frontend Dev/Proxy & Health Check', () => {
   it('4. verifies Vite /socket.io WS proxy forwards live Socket.IO connection and real-time message:new push', async () => {
     const webTeacherApi = new ApiClient(`${E2E_CONFIG.webUrl}/api`);
     await webTeacherApi.login(
-      users.teacher.user.username,
+      users.teacher.user.studentNo ?? users.teacher.user.username,
       users.teacher.password,
     );
 
     const webMemberApi = new ApiClient(`${E2E_CONFIG.webUrl}/api`);
     const memberAuth = await webMemberApi.login(
-      users.labMember.user.username,
+      users.labMember.user.studentNo ?? users.labMember.user.username,
       users.labMember.password,
     );
 

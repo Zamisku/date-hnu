@@ -20,7 +20,7 @@ describe('App smoke test', () => {
 
     expect(await screen.findByRole('heading', { name: '大数据实验室项目管理平台' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '登录' })).toBeInTheDocument();
-    expect(screen.getByLabelText('用户名')).toBeInTheDocument();
+    expect(screen.getByLabelText('学号')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: '注册' }));
     expect(screen.getByRole('heading', { name: '注册' })).toBeInTheDocument();

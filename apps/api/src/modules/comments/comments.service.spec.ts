@@ -264,6 +264,48 @@ describe('CommentsService', () => {
       expect(res).toEqual(created);
     });
 
+    it('notifies mentioned members when the username is Chinese', async () => {
+      taskFindUniqueMock.mockResolvedValue(
+        makeTaskContext({
+          project: {
+            members: [
+              {
+                userId: 'u-owner',
+                projectRole: 'owner',
+                user: { username: 'alice' },
+              },
+              {
+                userId: 'u-cjk',
+                projectRole: 'member',
+                user: { username: '林毅晨' },
+              },
+            ],
+          },
+        }),
+      );
+      const created = {
+        id: 'c-12',
+        content: '请 @林毅晨 看下',
+        createdAt: new Date('2026-01-02T00:00:00.000Z'),
+        author: { id: 'u-owner', username: 'alice' },
+      };
+      commentCreateMock.mockResolvedValue(created);
+      notifyMock.mockResolvedValue(undefined);
+      auditWriteMock.mockResolvedValue(undefined);
+
+      await service.create('t-1', 'u-owner', '请 @林毅晨 看下');
+
+      expect(notifyMock).toHaveBeenCalledWith([
+        {
+          userId: 'u-cjk',
+          type: 'comment.mention',
+          title: 'alice 在任务「实现登录接口」中提到了你',
+          link: '/projects/p-1?task=t-1',
+          targetKey: 'c-12',
+        },
+      ]);
+    });
+
     it('calls notifications.notify([]) when there are no valid @mentions', async () => {
       taskFindUniqueMock.mockResolvedValue(makeTaskContext());
       const created = {

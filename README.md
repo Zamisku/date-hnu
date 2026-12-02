@@ -32,7 +32,7 @@ npm run db:seed
 npm run dev
 ```
 
-打开 http://localhost:5173 登录。API 文档在 http://localhost:3000/api/docs 。
+打开 http://localhost:5173 ，使用学号和密码登录。无学号的种子管理员账号可使用用户名 `admin` 登录。API 文档在 http://localhost:3000/api/docs 。
 
 首次登录后请在「用户管理」中重置 admin 的密码。
 

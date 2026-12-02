@@ -131,10 +131,10 @@ export class ApiClient {
     };
   }
 
-  async login(username: string, password: string): Promise<AuthResponse> {
+  async login(studentNo: string, password: string): Promise<AuthResponse> {
     const auth = await this.post<AuthResponse>(
       '/auth/login',
-      { username, password },
+      { studentNo, password },
       { autoRefresh: false },
     );
     this.setTokens({

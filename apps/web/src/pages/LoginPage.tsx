@@ -7,9 +7,8 @@ import { LoginStageVideo } from '../components/LoginStageVideo';
 import { prefetchConsoleData, runLoginTransition } from '../lib/login-transition';
 import { applyThemeToDocument, useAppearance } from '../store/appearance';
 import { useAuth } from '../store/auth';
+import { USERNAME_MSG, USERNAME_RULE } from '../lib/username';
 import styles from './LoginPage.module.css';
-
-const USERNAME_RULE = /^[a-zA-Z0-9_]{3,32}$/;
 const PASSWORD_RULE = /^(?=.*[A-Za-z])(?=.*\d).{8,}$/;
 const EMAIL_RULE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const STUDENT_NO_RULE = /^[A-Za-z0-9]{4,32}$/;
@@ -81,7 +80,7 @@ export function LoginPage() {
     if (pending) return;
     const next =
       mode === 'login'
-        ? validateLogin(username, password)
+        ? validateLogin(studentNo, password)
         : validateRegister(username, email, studentNo, password, confirm);
     if (next) {
       setError(next);
@@ -92,7 +91,7 @@ export function LoginPage() {
     transitioningRef.current = true;
     setTransitioning(true);
     try {
-      if (mode === 'login') await login(username, password);
+      if (mode === 'login') await login(studentNo, password);
       else await register(username, email, studentNo, password);
       prefetchConsoleData(queryClient);
       runLoginTransition(() => {
@@ -139,22 +138,41 @@ export function LoginPage() {
         {ready && (!user || transitioning) ? (
           <form className={styles.form} onSubmit={onSubmit} noValidate>
             <h2 className={styles.heading}>{mode === 'login' ? '登录' : '注册'}</h2>
-            <div className={styles.field}>
-              <label className={styles.label} htmlFor="username">
-                用户名
-              </label>
-              <input
-                ref={usernameRef}
-                id="username"
-                className={styles.control}
-                name="username"
-                autoComplete="username"
-                spellCheck={false}
-                placeholder="请输入用户名"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-              />
-            </div>
+            {mode === 'login' ? (
+              <div className={styles.field}>
+                <label className={styles.label} htmlFor="studentNo">
+                  学号
+                </label>
+                <input
+                  ref={usernameRef}
+                  id="studentNo"
+                  className={styles.control}
+                  name="studentNo"
+                  autoComplete="username"
+                  spellCheck={false}
+                  placeholder="请输入学号"
+                  value={studentNo}
+                  onChange={(e) => setStudentNo(e.target.value)}
+                />
+              </div>
+            ) : (
+              <div className={styles.field}>
+                <label className={styles.label} htmlFor="username">
+                  用户名
+                </label>
+                <input
+                  ref={usernameRef}
+                  id="username"
+                  className={styles.control}
+                  name="username"
+                  autoComplete="username"
+                  spellCheck={false}
+                  placeholder="请输入用户名"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                />
+              </div>
+            )}
             {mode === 'register' ? (
               <div className={styles.field}>
                 <label className={styles.label} htmlFor="email">
@@ -310,8 +328,8 @@ function friendlyError(message: string) {
     .replace(/已存在相同的 studentNo/g, '已存在相同的学号');
 }
 
-function validateLogin(username: string, password: string) {
-  if (!username.trim()) return '请输入用户名';
+function validateLogin(studentNo: string, password: string) {
+  if (!studentNo.trim()) return '请输入学号';
   if (!password) return '请输入密码';
   return '';
 }
@@ -323,7 +341,7 @@ function validateRegister(
   password: string,
   confirm: string,
 ) {
-  if (!USERNAME_RULE.test(username)) return '用户名需为 3-32 位字母、数字或下划线';
+  if (!USERNAME_RULE.test(username)) return USERNAME_MSG;
   if (!EMAIL_RULE.test(email)) return '请输入有效的邮箱';
   if (!STUDENT_NO_RULE.test(studentNo)) return '学号需为 4-32 位字母或数字';
   if (!PASSWORD_RULE.test(password)) return '密码至少 8 位，且同时包含字母和数字';

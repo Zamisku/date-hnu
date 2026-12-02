@@ -269,6 +269,13 @@ describe('UsersController', () => {
           departmentId: validUuid,
         }),
       ).toBeInstanceOf(CreateUserDto);
+      expect(
+        await validateBody(pipe, CreateUserDto, {
+          username: '林毅晨',
+          email: 'zhangsan@example.com',
+          password: 'Password1',
+        }),
+      ).toBeInstanceOf(CreateUserDto);
 
       await expect(
         validateBody(pipe, CreateUserDto, {
