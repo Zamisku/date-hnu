@@ -1,5 +1,9 @@
 import { createHash } from 'crypto';
-import { ConflictException, UnauthorizedException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -169,7 +173,7 @@ describe('AuthService', () => {
       refreshCreateMock.mockResolvedValue({ id: 'rt-1' });
 
       const before = Date.now();
-      const result = await service.login('alice', 'Passw0rd');
+      const result = await service.login('20240001', 'Passw0rd');
 
       expect(mockVerify).toHaveBeenCalledWith('$argon2id$hashed', 'Passw0rd');
       expect(jwtSignAsyncMock).toHaveBeenCalledWith(
@@ -221,7 +225,7 @@ describe('AuthService', () => {
       jwtSignAsyncMock.mockResolvedValue('jwt-prod');
       refreshCreateMock.mockResolvedValue({ id: 'rt-2' });
 
-      await service.login('alice', 'Passw0rd');
+      await service.login('20240001', 'Passw0rd');
 
       expect(jwtSignAsyncMock).toHaveBeenCalledWith(
         { sub: 'u-1', username: 'alice' },
@@ -233,7 +237,7 @@ describe('AuthService', () => {
       userFindUniqueMock.mockResolvedValue(null);
 
       await expect(service.login('nobody', 'Passw0rd')).rejects.toThrow(
-        new UnauthorizedException('用户名或密码错误'),
+        new UnauthorizedException('学号或密码错误'),
       );
       expect(mockVerify).not.toHaveBeenCalled();
     });
@@ -242,8 +246,8 @@ describe('AuthService', () => {
       userFindUniqueMock.mockResolvedValue(makeDbUser());
       mockVerify.mockResolvedValue(false);
 
-      await expect(service.login('alice', 'wrong')).rejects.toThrow(
-        new UnauthorizedException('用户名或密码错误'),
+      await expect(service.login('20240001', 'wrong')).rejects.toThrow(
+        new UnauthorizedException('学号或密码错误'),
       );
       expect(jwtSignAsyncMock).not.toHaveBeenCalled();
     });
@@ -252,8 +256,8 @@ describe('AuthService', () => {
       userFindUniqueMock.mockResolvedValue(makeDbUser());
       mockVerify.mockRejectedValue(new Error('malformed hash'));
 
-      await expect(service.login('alice', 'Passw0rd')).rejects.toThrow(
-        new UnauthorizedException('用户名或密码错误'),
+      await expect(service.login('20240001', 'Passw0rd')).rejects.toThrow(
+        new UnauthorizedException('学号或密码错误'),
       );
     });
 
@@ -261,11 +265,49 @@ describe('AuthService', () => {
       userFindUniqueMock.mockResolvedValue(makeDbUser({ status: 'disabled' }));
       mockVerify.mockResolvedValue(true);
 
-      await expect(service.login('alice', 'Passw0rd')).rejects.toThrow(
+      await expect(service.login('20240001', 'Passw0rd')).rejects.toThrow(
         new UnauthorizedException('账号已停用'),
       );
       expect(jwtSignAsyncMock).not.toHaveBeenCalled();
       expect(refreshCreateMock).not.toHaveBeenCalled();
+    });
+
+    it('allows username login only when the account has no studentNo', async () => {
+      const admin = makeDbUser({ username: 'admin', studentNo: null });
+      userFindUniqueMock.mockImplementation(async (args: unknown) => {
+        const where = (args as { where?: { studentNo?: string; username?: string } }).where;
+        if (where?.studentNo === 'admin') return null;
+        if (where?.username === 'admin') return admin;
+        return null;
+      });
+      mockVerify.mockResolvedValue(true);
+      jwtSignAsyncMock.mockResolvedValue('jwt-admin');
+      refreshCreateMock.mockResolvedValue({ id: 'rt-admin' });
+
+      const result = await service.login('admin', 'Passw0rd');
+      expect(result.accessToken).toBe('jwt-admin');
+      expect(result.user.username).toBe('admin');
+      expect(result.user.studentNo).toBeNull();
+      expect(jwtSignAsyncMock).toHaveBeenCalledWith(
+        { sub: 'u-1', username: 'admin' },
+        { secret: 'dev-access-secret-change-me', expiresIn: 900 },
+      );
+    });
+
+    it('rejects username login when the account already has a studentNo', async () => {
+      const member = makeDbUser();
+      userFindUniqueMock.mockImplementation(async (args: unknown) => {
+        const where = (args as { where?: { studentNo?: string; username?: string } }).where;
+        if (where?.studentNo) return null;
+        if (where?.username === 'alice') return member;
+        return null;
+      });
+
+      await expect(service.login('alice', 'Passw0rd')).rejects.toThrow(
+        new UnauthorizedException('学号或密码错误'),
+      );
+      expect(mockVerify).not.toHaveBeenCalled();
+      expect(jwtSignAsyncMock).not.toHaveBeenCalled();
     });
   });
 
@@ -493,6 +535,71 @@ describe('AuthService', () => {
 
       expect(userUpdateMock).not.toHaveBeenCalled();
       expect(refreshUpdateManyMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('changeUsername', () => {
+    it('renames the user, revokes refresh tokens, and returns a new session', async () => {
+      const current = makeDbUser();
+      const updated = makeDbUser({ username: '林毅晨' });
+      userFindUniqueMock.mockImplementation(async (args: unknown) => {
+        const where = (args as { where?: { id?: string; username?: string } }).where;
+        if (where?.id === 'u-1') return current;
+        if (where?.username === '林毅晨') return null;
+        return null;
+      });
+      userUpdateMock.mockResolvedValue(updated);
+      refreshUpdateManyMock.mockResolvedValue({ count: 1 });
+      jwtSignAsyncMock.mockResolvedValue('jwt-renamed');
+      refreshCreateMock.mockResolvedValue({ id: 'rt-renamed' });
+
+      const result = await service.changeUsername('u-1', '林毅晨');
+
+      expect(userUpdateMock).toHaveBeenCalledWith({
+        where: { id: 'u-1' },
+        data: { username: '林毅晨' },
+        include: expect.any(Object) as unknown,
+      });
+      expect(refreshUpdateManyMock).toHaveBeenCalledWith({
+        where: { userId: 'u-1', revokedAt: null },
+        data: { revokedAt: expect.any(Date) as Date },
+      });
+      expect(jwtSignAsyncMock).toHaveBeenCalledWith(
+        { sub: 'u-1', username: '林毅晨' },
+        { secret: 'dev-access-secret-change-me', expiresIn: 900 },
+      );
+      expect(result.accessToken).toBe('jwt-renamed');
+      expect(typeof result.refreshToken).toBe('string');
+      expect(result.user.username).toBe('林毅晨');
+    });
+
+    it('throws UnauthorizedException when user does not exist', async () => {
+      userFindUniqueMock.mockResolvedValue(null);
+      await expect(service.changeUsername('missing', '林毅晨')).rejects.toThrow(
+        new UnauthorizedException('账号不可用'),
+      );
+      expect(userUpdateMock).not.toHaveBeenCalled();
+    });
+
+    it('rejects when the new username equals the current username', async () => {
+      userFindUniqueMock.mockResolvedValue(makeDbUser());
+      await expect(service.changeUsername('u-1', 'alice')).rejects.toThrow(
+        new BadRequestException('新用户名不能与当前用户名相同'),
+      );
+      expect(userUpdateMock).not.toHaveBeenCalled();
+    });
+
+    it('rejects when the new username is already taken', async () => {
+      userFindUniqueMock.mockImplementation(async (args: unknown) => {
+        const where = (args as { where?: { id?: string; username?: string } }).where;
+        if (where?.id === 'u-1') return makeDbUser();
+        if (where?.username === 'taken') return makeDbUser({ id: 'u-2', username: 'taken' });
+        return null;
+      });
+      await expect(service.changeUsername('u-1', 'taken')).rejects.toThrow(
+        new ConflictException('已存在相同的用户名'),
+      );
+      expect(userUpdateMock).not.toHaveBeenCalled();
     });
   });
 

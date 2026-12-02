@@ -13,7 +13,13 @@ import {
   type AuthUser,
 } from '../../common/decorators/current-user.decorator';
 import { AuthService } from './auth.service';
-import { ChangePasswordDto, LoginDto, RefreshDto, RegisterDto } from './dto';
+import {
+  ChangePasswordDto,
+  ChangeUsernameDto,
+  LoginDto,
+  RefreshDto,
+  RegisterDto,
+} from './dto';
 
 @ApiTags('auth')
 @Controller('auth')
@@ -23,7 +29,7 @@ export class AuthController {
   @Post('login')
   @HttpCode(200)
   login(@Body() dto: LoginDto) {
-    return this.auth.login(dto.username, dto.password);
+    return this.auth.login(dto.studentNo, dto.password);
   }
 
   @Post('register')
@@ -46,6 +52,17 @@ export class AuthController {
     @Body() dto: ChangePasswordDto,
   ) {
     return this.auth.changePassword(user.id, dto.oldPassword, dto.newPassword);
+  }
+
+  @Post('change-username')
+  @HttpCode(200)
+  @UseGuards(AuthGuard('jwt'))
+  @ApiBearerAuth()
+  changeUsername(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: ChangeUsernameDto,
+  ) {
+    return this.auth.changeUsername(user.id, dto.username);
   }
 
   @Post('refresh')

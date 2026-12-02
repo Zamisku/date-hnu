@@ -6,18 +6,19 @@ import { connectSocket, disconnectSocket } from '../lib/socket';
 interface AuthState {
   user: PublicUser | null;
   ready: boolean;
-  login: (username: string, password: string) => Promise<void>;
+  login: (studentNo: string, password: string) => Promise<void>;
   register: (username: string, email: string, studentNo: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   loadMe: () => Promise<void>;
+  changeUsername: (username: string) => Promise<void>;
 }
 
 export const useAuth = create<AuthState>((set) => ({
   user: null,
   ready: false,
 
-  async login(username, password) {
-    const res = await authApi.login(username, password);
+  async login(studentNo, password) {
+    const res = await authApi.login(studentNo, password);
     tokenStore.set(res.accessToken, res.refreshToken);
     connectSocket(res.accessToken);
     set({ user: res.user });
@@ -36,6 +37,13 @@ export const useAuth = create<AuthState>((set) => ({
     tokenStore.clear();
     set({ user: null });
     if (refresh) await authApi.logout(refresh).catch(() => undefined);
+  },
+
+  async changeUsername(username) {
+    const res = await authApi.changeUsername(username);
+    tokenStore.set(res.accessToken, res.refreshToken);
+    connectSocket(res.accessToken);
+    set({ user: res.user });
   },
 
   async loadMe() {

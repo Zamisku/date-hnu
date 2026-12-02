@@ -8,9 +8,14 @@ import {
 } from '../users/dto';
 
 export class LoginDto {
-  @ApiProperty({ example: 'admin' })
+  @ApiProperty({
+    example: '20210001',
+    description:
+      '学号。无学号的账号（如种子管理员）可用用户名（例如 admin）登录。',
+  })
   @IsString()
-  username!: string;
+  @MinLength(1, { message: '请输入学号' })
+  studentNo!: string;
 
   @ApiProperty({ example: 'Admin@123456' })
   @IsString()
@@ -56,3 +61,11 @@ export class RefreshDto {
   @IsString()
   refreshToken!: string;
 }
+
+export class ChangeUsernameDto {
+  @ApiProperty({ example: '林毅晨' })
+  @IsString()
+  @Matches(USERNAME_RULE, { message: USERNAME_MSG })
+  username!: string;
+}
+

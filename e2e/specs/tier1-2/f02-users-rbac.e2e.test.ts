@@ -174,7 +174,7 @@ describe('F2: Users, Roles & RBAC Matrix', () => {
 
       const relogin = await adminClient
         .fork()
-        .login(target.user.username, newPassword);
+        .login(target.user.studentNo ?? target.user.username, newPassword);
       expect(relogin.user.id).toBe(target.user.id);
     });
 
@@ -209,7 +209,7 @@ describe('F2: Users, Roles & RBAC Matrix', () => {
 
       const loginAgain = await adminClient
         .fork()
-        .login(target.user.username, target.password);
+        .login(target.user.studentNo ?? target.user.username, target.password);
       expect(loginAgain.user.id).toBe(target.user.id);
     });
   });

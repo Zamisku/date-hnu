@@ -8,8 +8,7 @@ import { userCanViewAll } from '../../common/view-all';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { NotificationsService } from '../notifications/notifications.service';
-
-const MENTION = /@([a-zA-Z0-9_]{3,32})/g;
+import { USERNAME_MENTION } from '../users/dto';
 
 @Injectable()
 export class CommentsService {
@@ -52,7 +51,7 @@ export class CommentsService {
     });
 
     const mentioned = new Set<string>();
-    for (const match of text.matchAll(MENTION)) mentioned.add(match[1]);
+    for (const match of text.matchAll(USERNAME_MENTION)) mentioned.add(match[1]);
     const targets = task.project.members.filter(
       (m) => mentioned.has(m.user.username) && m.userId !== userId,
     );

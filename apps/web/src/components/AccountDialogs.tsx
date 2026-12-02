@@ -9,6 +9,7 @@ import {
   type EmailTestResult,
 } from '../api/notifications';
 import { usersApi } from '../api/users';
+import { USERNAME_MSG, USERNAME_RULE } from '../lib/username';
 import { hasPermission, useAuth } from '../store/auth';
 
 const PASSWORD_RULE = /^(?=.*[A-Za-z])(?=.*\d).{8,}$/;
@@ -203,6 +204,45 @@ function EmailPreferencesTab() {
   );
 }
 
+
+function RenameForm() {
+  const user = useAuth((s) => s.user);
+  const changeUsername = useAuth((s) => s.changeUsername);
+
+  return (
+    <Form
+      layout="vertical"
+      onFinish={async (v: { username: string }) => {
+        const next = v.username.trim();
+        if (next === user?.username) {
+          message.error('新用户名不能与当前用户名相同');
+          return;
+        }
+        try {
+          await changeUsername(next);
+          message.success('用户名已更新');
+        } catch (e) {
+          message.error(errorMessage(e));
+        }
+      }}
+    >
+      <Form.Item
+        name="username"
+        label="改名"
+        rules={[
+          { required: true, message: '请输入新用户名' },
+          { pattern: USERNAME_RULE, message: USERNAME_MSG },
+        ]}
+      >
+        <Input maxLength={32} placeholder="请输入新用户名" autoComplete="off" />
+      </Form.Item>
+      <Button type="primary" htmlType="submit" block>
+        改名
+      </Button>
+    </Form>
+  );
+}
+
 function ProfileDialogContent(props: { onClose: () => void }) {
   const user = useAuth((s) => s.user);
   const loadMe = useAuth((s) => s.loadMe);
@@ -217,6 +257,7 @@ function ProfileDialogContent(props: { onClose: () => void }) {
           key: 'profile',
           label: '基本信息',
           children: (
+            <>
             <Form
               layout="vertical"
               initialValues={{
@@ -239,6 +280,9 @@ function ProfileDialogContent(props: { onClose: () => void }) {
               <Form.Item label="邮箱">
                 <Input value={user?.email} disabled />
               </Form.Item>
+              <Form.Item label="用户名">
+                <Input value={user?.username} disabled />
+              </Form.Item>
               <Form.Item label="部门">
                 <Input value={user?.department?.name ?? '未分配'} disabled />
               </Form.Item>
@@ -258,6 +302,9 @@ function ProfileDialogContent(props: { onClose: () => void }) {
                 保存
               </Button>
             </Form>
+            <Divider style={{ margin: '16px 0', borderColor: 'var(--hairline)' }} />
+            <RenameForm />
+            </>
           ),
         },
         {
@@ -288,7 +335,7 @@ export function PasswordDialog(props: { open: boolean; onClose: () => void }) {
         onFinish={async (v: { oldPassword: string; newPassword: string }) => {
           try {
             await authApi.changePassword(v.oldPassword, v.newPassword);
-            if (user) await login(user.username, v.newPassword);
+            if (user) await login(user.studentNo ?? user.username, v.newPassword);
             message.success('密码已更新');
             props.onClose();
           } catch (e) {

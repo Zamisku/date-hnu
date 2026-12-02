@@ -102,7 +102,7 @@ describe('LoginPage', () => {
     expect(heading).toBeInTheDocument();
     expect(heading).toHaveAttribute('data-revealed', 'false');
     expect(screen.getByTestId('login-stage-video-mock')).toBeInTheDocument();
-    expect(screen.queryByLabelText('用户名')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('学号')).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: '登录' })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId('trigger-reveal'));
@@ -135,11 +135,11 @@ describe('LoginPage', () => {
     expect(document.documentElement.dataset.theme).toBe('dark');
   });
 
-  it('auto-focuses username input and toggles password visibility independently', async () => {
+  it('auto-focuses 学号 input on login and username input on register, and toggles password visibility independently', async () => {
     const user = userEvent.setup();
     renderLoginPage();
 
-    expect(screen.getByLabelText('用户名')).toHaveFocus();
+    expect(screen.getByLabelText('学号')).toHaveFocus();
 
     const passwordInput = screen.getByLabelText('密码');
     expect(passwordInput).toHaveAttribute('type', 'password');
@@ -164,15 +164,15 @@ describe('LoginPage', () => {
     renderLoginPage();
 
     await user.click(screen.getByRole('button', { name: '登录' }));
-    expect(screen.getByRole('alert')).toHaveTextContent('请输入用户名');
+    expect(screen.getByRole('alert')).toHaveTextContent('请输入学号');
     expect(authApi.login).not.toHaveBeenCalled();
 
-    await user.type(screen.getByLabelText('用户名'), '   ');
+    await user.type(screen.getByLabelText('学号'), '   ');
     await user.click(screen.getByRole('button', { name: '登录' }));
-    expect(screen.getByRole('alert')).toHaveTextContent('请输入用户名');
+    expect(screen.getByRole('alert')).toHaveTextContent('请输入学号');
 
-    await user.clear(screen.getByLabelText('用户名'));
-    await user.type(screen.getByLabelText('用户名'), 'alice');
+    await user.clear(screen.getByLabelText('学号'));
+    await user.type(screen.getByLabelText('学号'), '20240001');
     await user.click(screen.getByRole('button', { name: '登录' }));
     expect(screen.getByRole('alert')).toHaveTextContent('请输入密码');
     expect(authApi.login).not.toHaveBeenCalled();
@@ -190,7 +190,7 @@ describe('LoginPage', () => {
 
     renderLoginPage();
 
-    await user.type(screen.getByLabelText('用户名'), 'alice');
+    await user.type(screen.getByLabelText('学号'), '20240001');
     await user.type(screen.getByLabelText('密码'), 'Pass1234');
     const submitBtn = screen.getByRole('button', { name: '登录' });
     await user.click(submitBtn);
@@ -198,7 +198,7 @@ describe('LoginPage', () => {
     expect(submitBtn).toBeDisabled();
     fireEvent.submit(submitBtn.closest('form')!);
     expect(authApi.login).toHaveBeenCalledTimes(1);
-    expect(authApi.login).toHaveBeenCalledWith('alice', 'Pass1234');
+    expect(authApi.login).toHaveBeenCalledWith('20240001', 'Pass1234');
 
     resolveLogin({
       accessToken: 'tok-a',
@@ -212,16 +212,16 @@ describe('LoginPage', () => {
   it('displays AxiosError message and fallback message on login failure', async () => {
     const user = userEvent.setup();
     vi.mocked(authApi.login)
-      .mockRejectedValueOnce(makeAxiosError('用户名或密码错误'))
+      .mockRejectedValueOnce(makeAxiosError('学号或密码错误'))
       .mockRejectedValueOnce(new Error('network error'));
 
     renderLoginPage();
 
-    await user.type(screen.getByLabelText('用户名'), 'alice');
+    await user.type(screen.getByLabelText('学号'), '20240001');
     await user.type(screen.getByLabelText('密码'), 'wrongpass');
     await user.click(screen.getByRole('button', { name: '登录' }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('用户名或密码错误');
+    expect(await screen.findByRole('alert')).toHaveTextContent('学号或密码错误');
     expect(screen.getByRole('button', { name: '登录' })).not.toBeDisabled();
 
     await user.click(screen.getByRole('button', { name: '登录' }));
@@ -233,7 +233,7 @@ describe('LoginPage', () => {
     renderLoginPage();
 
     await user.click(screen.getByRole('button', { name: '登录' }));
-    expect(screen.getByRole('alert')).toHaveTextContent('请输入用户名');
+    expect(screen.getByRole('alert')).toHaveTextContent('请输入学号');
 
     await user.click(screen.getByRole('button', { name: '注册' }));
     expect(screen.getByRole('heading', { name: '注册' })).toBeInTheDocument();
@@ -243,7 +243,7 @@ describe('LoginPage', () => {
     expect(screen.getByLabelText('确认密码')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: '注册' }));
-    expect(screen.getByRole('alert')).toHaveTextContent('用户名需为 3-32 位字母、数字或下划线');
+    expect(screen.getByRole('alert')).toHaveTextContent('用户名需为 3-32 个字符，可为字母、数字、下划线或中文');
 
     await user.click(screen.getByRole('button', { name: '登录' }));
     expect(screen.getByRole('heading', { name: '登录' })).toBeInTheDocument();
@@ -259,7 +259,7 @@ describe('LoginPage', () => {
     // 1. Invalid username
     await user.type(screen.getByLabelText('用户名'), 'ab');
     await user.click(screen.getByRole('button', { name: '注册' }));
-    expect(screen.getByRole('alert')).toHaveTextContent('用户名需为 3-32 位字母、数字或下划线');
+    expect(screen.getByRole('alert')).toHaveTextContent('用户名需为 3-32 个字符，可为字母、数字、下划线或中文');
 
     // 2. Invalid email
     await user.clear(screen.getByLabelText('用户名'));
@@ -293,6 +293,24 @@ describe('LoginPage', () => {
     await user.click(screen.getByRole('button', { name: '注册' }));
     expect(screen.getByRole('alert')).toHaveTextContent('两次输入的密码不一致');
 
+    expect(authApi.register).not.toHaveBeenCalled();
+  });
+
+  it('accepts Chinese usernames of 3–32 characters such as 林毅晨 and rejects over-length names', async () => {
+    const user = setupFastUser();
+    renderLoginPage();
+
+    await user.click(screen.getByRole('button', { name: '注册' }));
+    await user.type(screen.getByLabelText('用户名'), '林毅晨');
+    await user.click(screen.getByRole('button', { name: '注册' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('请输入有效的邮箱');
+
+    await user.clear(screen.getByLabelText('用户名'));
+    await user.type(screen.getByLabelText('用户名'), '林'.repeat(33));
+    await user.click(screen.getByRole('button', { name: '注册' }));
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      '用户名需为 3-32 个字符，可为字母、数字、下划线或中文',
+    );
     expect(authApi.register).not.toHaveBeenCalled();
   });
 
@@ -368,7 +386,7 @@ describe('LoginPage', () => {
 
     try {
       renderLoginPage();
-      await user.type(screen.getByLabelText('用户名'), 'alice');
+      await user.type(screen.getByLabelText('学号'), '20240001');
       await user.type(screen.getByLabelText('密码'), 'Pass1234');
       await user.click(screen.getByRole('button', { name: '登录' }));
 

@@ -129,7 +129,7 @@ describe('F1: Auth, JWT & Token Rotation', () => {
     });
 
     it('POST /auth/change-password revokes prior refresh tokens, rejects old password, and accepts new password', async () => {
-      const { client, auth, username, password } = await registerDisposable('pwd');
+      const { client, auth, studentNo, password } = await registerDisposable('pwd');
       const oldRefresh = auth.refreshToken;
       const newPassword = `${password}Z9`;
 
@@ -143,9 +143,9 @@ describe('F1: Auth, JWT & Token Rotation', () => {
         client.fork().post('/auth/refresh', { refreshToken: oldRefresh }),
         401,
       );
-      await expectApiError(client.fork().login(username, password), 401);
+      await expectApiError(client.fork().login(studentNo, password), 401);
 
-      const relogin = await client.fork().login(username, newPassword);
+      const relogin = await client.fork().login(studentNo, newPassword);
       expect(relogin.user.id).toBe(auth.user.id);
     });
 
@@ -162,22 +162,21 @@ describe('F1: Auth, JWT & Token Rotation', () => {
   });
 
   describe('[Tier 2][F1] Boundary, Invalid Input & Auth Rejection', () => {
-    it('POST /auth/login rejects wrong password (401), empty username (401), and empty password (400)', async () => {
-      const { username } = await registerDisposable('badlogin');
+    it('POST /auth/login rejects wrong password (401), empty studentNo (400), and empty password (400)', async () => {
+      const { studentNo } = await registerDisposable('badlogin');
       const anon = adminClient.fork();
 
       await expectApiError(
-        anon.login(username, 'WrongPass999'),
+        anon.login(studentNo, 'WrongPass999'),
         401,
-        '用户名或密码错误',
+        '学号或密码错误',
       );
       await expectApiError(
         anon.login('', defaultPassword()),
-        401,
-        '用户名或密码错误',
+        400,
       );
       await expectApiError(
-        anon.post('/auth/login', { username, password: '' }),
+        anon.post('/auth/login', { studentNo, password: '' }),
         400,
       );
     });
@@ -286,7 +285,7 @@ describe('F1: Auth, JWT & Token Rotation', () => {
     });
 
     it('disabling a user immediately invalidates active accessToken (401) and blocks login (401)', async () => {
-      const { client, auth, username, password } = await registerDisposable('dis');
+      const { client, auth, studentNo, password } = await registerDisposable('dis');
 
       await adminClient.patch(`/users/${auth.user.id}`, { status: 'disabled' });
 
@@ -296,7 +295,7 @@ describe('F1: Auth, JWT & Token Rotation', () => {
         '账号不可用',
       );
       await expectApiError(
-        adminClient.fork().login(username, password),
+        adminClient.fork().login(studentNo, password),
         401,
         '账号已停用',
       );

@@ -9,6 +9,7 @@ vi.mock('../api/auth', () => ({
     register: vi.fn(),
     me: vi.fn(),
     changePassword: vi.fn(),
+    changeUsername: vi.fn(),
     logout: vi.fn(),
   },
 }));
@@ -59,9 +60,9 @@ describe('useAuth store & hasPermission', () => {
     };
     vi.mocked(authApi.login).mockResolvedValueOnce(authResult);
 
-    await useAuth.getState().login('alice', 'Secret123');
+    await useAuth.getState().login('20240001', 'Secret123');
 
-    expect(authApi.login).toHaveBeenCalledWith('alice', 'Secret123');
+    expect(authApi.login).toHaveBeenCalledWith('20240001', 'Secret123');
     expect(localStorage.getItem('pm.accessToken')).toBe('access-123');
     expect(localStorage.getItem('pm.refreshToken')).toBe('refresh-456');
     expect(tokenStore.access).toBe('access-123');
@@ -73,7 +74,7 @@ describe('useAuth store & hasPermission', () => {
   it('propagates error and leaves tokens and user unset on login failure', async () => {
     vi.mocked(authApi.login).mockRejectedValueOnce(new Error('invalid credentials'));
 
-    await expect(useAuth.getState().login('alice', 'wrong')).rejects.toThrow('invalid credentials');
+    await expect(useAuth.getState().login('20240001', 'wrong')).rejects.toThrow('invalid credentials');
     expect(tokenStore.access).toBeNull();
     expect(tokenStore.refresh).toBeNull();
     expect(useAuth.getState().user).toBeNull();
